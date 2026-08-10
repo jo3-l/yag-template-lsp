@@ -13,6 +13,8 @@ pub(crate) mod sync;
 pub(crate) use document::Document;
 use yag_template_envdefs::{EnvDefs, bundled_envdefs};
 
+use crate::provider;
+
 pub(crate) struct Session {
     pub(crate) client: Client,
     envdefs: tokio::sync::RwLock<EnvDefs>,
@@ -25,6 +27,20 @@ impl Session {
             client,
             envdefs: tokio::sync::RwLock::new(bundled_envdefs::load().clone()),
             documents: DashMap::new(),
+        }
+    }
+
+    pub(crate) async fn reload(&self) {
+        let envdefs = self.envdefs.read().await;
+        for mut entry in self.documents.iter_mut() {
+            entry.reload(&envdefs);
+        }
+
+        let uris: Vec<_> = self.documents.iter().map(|entry| entry.key().clone()).collect();
+        for uri in uris {
+            if let Err(err) = provider::diagnostics::publish(self, &uri).await {
+                tracing::error!("failed to publish diagnostics for {uri:?}: {err}");
+            }
         }
     }
 
