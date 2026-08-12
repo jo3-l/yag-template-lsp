@@ -30,16 +30,12 @@ impl Session {
         }
     }
 
-    pub(crate) async fn reload(&self) {
+    pub(crate) async fn reanalyze_documents(&self) {
         let envdefs = self.envdefs.read().await;
-        for mut entry in self.documents.iter_mut() {
-            entry.reload(&envdefs);
-        }
-
-        let uris: Vec<_> = self.documents.iter().map(|entry| entry.key().clone()).collect();
-        for uri in uris {
-            if let Err(err) = provider::diagnostics::publish(self, &uri).await {
-                tracing::error!("failed to publish diagnostics for {uri:?}: {err}");
+        for mut doc in self.documents.iter_mut() {
+            doc.reanalyze_with(&envdefs);
+            if let Err(err) = provider::diagnostics::publish(self, &doc.uri).await {
+                tracing::error!("failed to publish diagnostics for {:?}: {err}", doc.uri);
             }
         }
     }

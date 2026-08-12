@@ -34,7 +34,7 @@ impl Document {
         Ok(document)
     }
 
-    pub(crate) fn reload(&mut self, envdefs: &EnvDefs) {
+    pub(crate) fn reanalyze_with(&mut self, envdefs: &EnvDefs) {
         let root = SyntaxNode::new_root(self.parse.root.clone()).to::<ast::Root>();
         self.analysis = yag_template_analysis::analyze(&envdefs, root);
     }
