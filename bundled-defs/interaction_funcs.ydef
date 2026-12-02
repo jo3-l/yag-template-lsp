@@ -1,5 +1,4 @@
 func sendModal(modal)
-	TODO: this needs to be redone and I wasn't sure how to write it.
 	Sends a modal to the member who triggered the interaction. 
 	- `modal`: an sdict with the following keys:
 		- `title`: the title of the modal.
@@ -13,6 +12,17 @@ func sendModal(modal)
 			- `min_length`: the minimum length of the field.
 			- `max_length`: the maximum length of the field.
 
+	### modalBuilder example
+
+	```yag
+	{{$modal := modalBuilder
+	"modals-my_first_modal" "My Custom Modal"
+	$component1
+	$component2
+	}}
+	{{sendModal $modal}}
+	```
+	
 	### Deprecated cmodal Example
 
 	```yag
@@ -168,7 +178,7 @@ func modalBuilder(custom_id, title, components)
 
 	[discord-modals]: https://discord.com/developers/docs/interactions/receiving-and-responding#interaction-response-object-modal
 
-func clabel(custom_id, label, description?, component)
+func clabel(opts...)
 	A label wrapper for components used inside modals. It is an `sdict` with the following keys:
 	- `custom_id`: a unique identifier for the label.
 	- `label:` label text to display above your component.
