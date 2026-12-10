@@ -16,9 +16,15 @@ func sendModal(modal)
 
 	```yag
 	{{$modal := modalBuilder
-	"modals-my_first_modal" "My Custom Modal"
-	$component1
-	$component2
+		"modals-my_first_modal" "My Custom Modal"
+		(clabel "label" "What's your name?"
+			"description" "Type some text!"
+			"component" (ctextInput
+				"custom_id" "name"
+				"style" 1
+				"required" true
+				)
+			)
 	}}
 	{{sendModal $modal}}
 	```
