@@ -38,7 +38,7 @@ func sendModal(modal)
 		"fields" (cslice
 			(sdict "label" "Name" "placeholder" "Duck" "required" true)
 			(sdict "label" "Do you like ducks?" "value" "Heck no")
-			(sdict "label" "Duck hate essay" "min_length" 100 "style")
+			(sdict "label" "Duck hate essay" "min_length" 100 "style" 2)
 		) 
 	}}
 	{{ sendModal $modal }}
