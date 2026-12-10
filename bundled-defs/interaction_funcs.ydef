@@ -24,7 +24,7 @@ func sendModal(modal)
 				"style" 1
 				"required" true
 				)
-			)
+		)
 	}}
 	{{sendModal $modal}}
 	```
