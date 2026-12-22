@@ -1287,7 +1287,7 @@ dependencies = [
 
 [[package]]
 name = "yag-template-lsp"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "anyhow",
  "rowan",
