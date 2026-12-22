@@ -111,8 +111,8 @@ mod tests {
 
     use super::ProtectedLines;
 
-    const FIXTURE_PATH: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/src/line_protection.in");
-    const SNAPSHOT_PATH: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/src/line_protection.out");
+    const FIXTURE_PATH: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/src/line_protection.test.in");
+    const SNAPSHOT_PATH: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/src/line_protection.test.out");
     const UPDATE_ENV: &str = "YAG_UPDATE_SNAPSHOTS";
 
     /// Wraps each protected line of `input` in `<protected>` tags, leaving its
