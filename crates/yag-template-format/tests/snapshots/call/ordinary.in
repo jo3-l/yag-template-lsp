@@ -1,5 +1,12 @@
 ---
-max_width = 12
+max_width = 32
 continuation_indent = 2
 ---
-{{print .A .B .C}}
+{{/* Arguments wrap like words. */}}
+{{print "first" "second" "third" "fourth" "fifth" "sixth"}}
+
+{{/* A short remainder stays, even if it goes past the maximum width. */}}
+{{printf "a format string: %s" .Value}}
+
+{{/* A string too long for any row stays beside the callee. */}}
+{{reFindAll "a pattern which is longer than the maximum width" "the text to search"}}

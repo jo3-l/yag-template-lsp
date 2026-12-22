@@ -149,8 +149,8 @@ impl Formatter<'_> {
 }
 
 /// Whether an action may be laid out on one line: it has no multiline comment,
-/// and each of its bodies contains at most one action, itself compact, and no
-/// literal text.
+/// each of its bodies is written on one line or has at most one action and no
+/// literal text, and all actions in them are compact.
 fn is_compact(action: &SyntaxNode) -> bool {
     if action.kind() == SyntaxKind::CommentAction {
         return !action.text().contains_char('\n');
@@ -171,9 +171,15 @@ fn is_compact_body(body: &ActionList) -> bool {
         ActionOrText::Text(text) => !text.get().trim().is_empty(),
         ActionOrText::Action(_) => false,
     });
-    let mut actions = body.actions();
-    let first_action = actions.next();
-    !has_literal_text && actions.next().is_none() && first_action.is_none_or(|action| is_compact(action.syntax()))
+    let has_compact_shape = if has_literal_text {
+        body.actions_with_text().all(|element| match element {
+            ActionOrText::Text(text) => !text.get().contains('\n'),
+            ActionOrText::Action(_) => true,
+        })
+    } else {
+        body.actions().count() <= 1
+    };
+    has_compact_shape && body.actions().all(|action| is_compact(action.syntax()))
 }
 
 #[cfg(test)]

@@ -1,7 +1,7 @@
 ---
-max_width = 22
+max_width = 40
 ---
-{{/* Newlines inside an action do not affect its layout. */}}
+{{/* Newlines inside an action do not affect the layout of wrapped arguments. */}}
 {{
   .User
 }}
@@ -11,5 +11,34 @@ max_width = 22
 {{print
   .First .Second
   .Third}}
-{{- $value := print .First .Second .Third
+{{- $value := print .First "a longer argument" .Second "another argument" .Third
 -}}
+
+{{/* A call written with a row for its arguments keeps it, even if it would fit on one line. */}}
+{{sdict
+  "first" 1 "second" 2}}
+{{sendMessage nil (cembed
+  "title" "Short")}}
+{{cslice
+  (sdict "a" 1) (sdict "b" 2)}}
+
+{{/* If its arguments could wrap instead, there must also be a new row after the last. */}}
+{{print
+  .First
+  .Second
+}}
+{{print
+  .First
+  .Second}}
+{{joinStr ", "
+  .First .Second
+}}
+
+{{/* Pairs that start beside the callee are joined. */}}
+{{sdict "first" 1
+  "second" 2
+}}
+
+{{/* An expanded call expands the one-line block around it. */}}
+{{if .A}}{{$x := sdict
+  "first" 1}}{{end}}

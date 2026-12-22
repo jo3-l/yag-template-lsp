@@ -10,7 +10,7 @@ use rowan::TextSize;
 use yag_template_syntax::ast::{Action, ActionList, ActionOrText, AstNode, AstToken, Root, Text};
 
 use crate::lower::Formatter;
-use crate::pretty::{Doc, concat, empty, hard_line, indent, soft_line, space, text};
+use crate::pretty::{Doc, concat, empty, hard_line, indent, soft_break, soft_line, space, text};
 
 impl Formatter<'_> {
     pub(crate) fn root(&self, root: &Root) -> Doc {
@@ -30,8 +30,11 @@ impl Formatter<'_> {
 
         let edge = |element: Option<&ActionOrText>, position: TextSize, separator: Doc| match element {
             Some(ActionOrText::Text(text)) if self.is_reflowable(text) => separator,
-            // A compact body stays attached to a clause it directly touches.
-            Some(ActionOrText::Action(_)) if !compact && !self.protected_lines.contains(position) => separator,
+            Some(ActionOrText::Action(_)) if self.protected_lines.contains(position) => empty(),
+            // While a compact body is on one line, it stays attached to a clause
+            // that it directly touches.
+            Some(ActionOrText::Action(_)) if compact => soft_break(),
+            Some(ActionOrText::Action(_)) => separator,
             _ => empty(),
         };
         let range = body.text_range();

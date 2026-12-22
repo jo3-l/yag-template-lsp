@@ -1,4 +1,4 @@
 ---
 max_width = 30
 ---
-Hello {{ print "first" "second" }}{{ $x := 1 }}{{ $y := 2 }}
+Hello {{ print "first" "second" "third" "fourth" "fifth" }}{{ $x := 1 }}{{ $y := 2 }}

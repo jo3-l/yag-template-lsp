@@ -11,7 +11,11 @@
 
 - Build documents from typed AST nodes, never by splitting source text. Only
   `pretty::render` decides line breaks, so rules must not measure widths.
-- Newlines inside an action never affect its layout.
+- Newlines inside an action affect its layout only through
+  `Formatter::is_expanded`, which keeps a call's arguments on separate rows if
+  they were written that way.
+- `max_width` is a target. Content that is too short to deserve its own row may
+  go past it by `TOLERATED_OVERFLOW`, and closing delimiters are not counted.
 - Keep the spacing between actions and text on protected lines
   (`line_protection.rs`). On other lines, `block.rs` owns the spacing between
   actions; action and expression rules must not add separators or trim text.

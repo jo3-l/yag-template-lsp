@@ -20,3 +20,15 @@ second */}} {{end}}
 
 {{/* A nested block that expands also expands the block around it. */}}
 {{range .Items}}{{if .A}}{{$x := 1}}{{$y := 2}}{{end}}{{end}}
+
+{{/* A body that touches its clauses is expanded too if it does not fit. */}}
+{{if .Inverted}}{{$error = print $error $prefix "set 12/20/1998 @user"}}{{else}}{{$error = print $error $prefix "set 20/12/1998 @user"}}{{end}}
+
+{{/* If one branch does not fit, every branch is expanded. */}}
+{{if .A}} {{$x := 1}}
+{{else}} {{$x := or (and .Message.Attachments "Attachment Message") (.Types.Get .Message.Type) "Unknown" .Fallback}}
+{{end}}
+
+{{/* A branch with a line of text leaves the other branches on one line. */}}
+{{if .A}} {{sendMessage nil .Text}}
+{{else}} That message was too long! {{end}}

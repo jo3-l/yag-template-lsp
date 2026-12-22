@@ -1,4 +1,4 @@
 ---
-max_width = 22
+max_width = 19
 ---
-{{print "ééééé" .A}}
+{{sdict "ééééé" .A}}

@@ -3,3 +3,4 @@ max_width = 12
 continuation_indent = 2
 ---
 {{.Value | first | second}}
+{{sdict "first" 1 "second" 2 | json}}

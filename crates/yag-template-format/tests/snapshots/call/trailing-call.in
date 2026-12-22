@@ -5,12 +5,19 @@ max_width = 48
 {{ sendMessage nil (cembed "title" "Example" "description" "A description that expands the embed" "color" 14232643) }}
 {{ .Set "Out" (sdict "title" "Deathmatch" "description" "A description that expands the dictionary" "color" 14232643) }}
 {{ .Set "Out" (sdict "short" "value") }}
+{{ sendMessage nil (print "a long first argument" "a long second argument" "a third") }}
 
-{{/* It gets its own row when the arguments before it do not fit. */}}
-{{ veryLongOuterCallName "a preceding argument that cannot fit" (sdict "first" "one" "second" "two") }}
+{{/* So do the calls inside it, which then close on the same row. */}}
+{{ $embed.Set "fields" ($embed.fields.Append (sdict "name" "Example" "value" "A long value" "inline" true)) }}
 
-{{/* Variadic outer calls keep one argument per row. */}}
+{{/* Its rows are indented further if the arguments before it wrap. */}}
+{{ veryLongOuterCallName "a preceding argument" "and another that wraps" (sdict "first" "one" "second" "two") }}
+
+{{/* A call whose arguments can wrap moves to its own row if it fits there. */}}
+{{ .Set "a preceding argument" (print "a first argument" .Second) }}
+
+{{/* A variadic call does this only for a sole variadic argument. */}}
+{{ $fields := cslice (sdict "name" "Example" "value" "A long value" "inline" true) }}
 {{ print "prefix" (.Value) }}
-{{ print "prefix" (.Builder "a long first argument" "a long second argument") }}
-{{ print "prefix" (sdict "first" "one" "second" "two").Field }}
+{{ print "prefix" (sdict "first" "one" "second" "two").Field "a suffix" }}
 {{ print "prefix" (parseArgs 1 "invalid arguments" (carg "string" "first") (carg "int" "second")) }}

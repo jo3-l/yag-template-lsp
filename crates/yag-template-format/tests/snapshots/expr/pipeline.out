@@ -1,4 +1,7 @@
 {{ .Value
   | first
-  | second
-}}
+  | second }}
+{{ sdict
+  "first" 1
+  "second" 2
+  | json }}

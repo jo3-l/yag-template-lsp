@@ -1,4 +1,5 @@
 ---
 max_width = 30
 ---
-{{ (index .Members "first" "second").User }}
+{{ (index .Members "first" "second" "third" "fourth" "fifth").User }}
+{{ ((cslice 100 200 300 400 500 600 700 800 900 1000 1100 1200 1300).AppendSlice (seq 1 9)).AppendSlice (seq 20 30) }}

@@ -1,4 +1,4 @@
 ---
 max_width = 30
 ---
-{{ $member := (index .Members "first" "second") }}{{ .Name.First.Secondary1 }}
+{{ $member := (index .Members "first" "second" "third" "fourth") }}{{ .Name.First.Secondary1 }}

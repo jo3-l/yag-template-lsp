@@ -19,24 +19,10 @@ pub(super) enum Doc {
     /// A conditional line break: `flat` in a flat `Group`, or a newline in a
     /// broken group.
     SoftLine { flat: &'static str },
-    /// The conditional line break before an action's `}}`. In a broken group,
-    /// `}}` normally gets its own row:
-    ///
-    /// ```text
-    /// {{ print
-    ///     "first"
-    /// }}
-    /// ```
-    ///
-    /// If the current row already starts with `)`, the break renders as `flat`
-    /// instead, so `}}` joins that row:
-    ///
-    /// ```text
-    /// {{ $x := (print
-    ///     "first"
-    /// ) }}
-    /// ```
-    ClosingLine { flat: &'static str },
+    /// The space before an action's `}}`, left out where `}}` starts a row.
+    ClosingPadding(&'static str),
+    /// Keep every group around this document from rendering flat.
+    ForceBreak,
     /// Attempt to render the enclosed document on the current line. The
     /// renderer selects flat or broken mode using its bounded `fits` probe.
     ///
@@ -56,13 +42,9 @@ pub(super) enum Doc {
     ///
     /// when it does not.
     Group(Box<Doc>),
-    /// Render `head` as a group followed by `tail`, indenting `tail` only when
-    /// `head` breaks.
-    Hang {
-        head: Box<Doc>,
-        indent: Indent,
-        tail: Box<Doc>,
-    },
+    /// Call arguments that wrap like words in a paragraph when the group
+    /// around them breaks.
+    Fill(Fill),
     /// Add configured indentation to the rows that start with text from the enclosed
     /// document. It has no effect while the document remains flat. For
     /// example, indenting `SoftLine + Text("world")` by two under `hello`
@@ -81,6 +63,43 @@ pub(super) enum Doc {
     ///
     /// when broken.
     Indent(Indent, Box<Doc>),
+}
+
+/// See [`Doc::Fill`]. Each item is an argument, preceded by a space or a line
+/// break:
+///
+/// ```text
+/// print "first" "second" "third"
+///     "fourth" "fifth"
+/// ```
+///
+/// If an item is too long for a row of its own, the items after the prefix each
+/// get a row instead:
+///
+/// ```text
+/// joinStr ", "
+///     "first"
+///     (print "a long argument"
+///         "that needs two rows")
+/// ```
+#[derive(Debug, Clone, Eq, PartialEq)]
+pub(super) struct Fill {
+    pub(super) items: Vec<Doc>,
+    /// How many items stay beside the callee when the others get a row each.
+    pub(super) prefix_len: usize,
+    pub(super) indent: Indent,
+    pub(super) last_item: LastItem,
+}
+
+/// How a [`Fill`] places its last item.
+#[derive(Debug, Clone, Copy, Eq, PartialEq)]
+pub(super) enum LastItem {
+    /// Like any other item.
+    Ordinary,
+    /// Open on the current row, even if the item must then break.
+    Hugged,
+    /// Like `Hugged`, unless the item fits on a row of its own.
+    HuggedIfTooLong,
 }
 
 impl Doc {
@@ -132,25 +151,20 @@ pub(super) fn soft_break() -> Doc {
     Doc::SoftLine { flat: "" }
 }
 
-/// A line break before a closing delimiter that becomes `flat` when its group
-/// fits or the current row already starts with a closing parenthesis.
-pub(super) fn closing_line(flat: &'static str) -> Doc {
-    Doc::ClosingLine { flat }
+/// The space before a closing delimiter, left out where the delimiter starts a
+/// row.
+pub(super) fn closing_padding(padding: &'static str) -> Doc {
+    Doc::ClosingPadding(padding)
+}
+
+/// Keep every group around this document from rendering flat.
+pub(super) fn force_break() -> Doc {
+    Doc::ForceBreak
 }
 
 /// Attempt to render `doc` on one line before breaking it.
 pub(super) fn group(doc: Doc) -> Doc {
     Doc::Group(Box::new(doc))
-}
-
-/// Render `head` as a group followed by `tail`, applying `indent` to `tail`
-/// only when `head` breaks.
-pub(super) fn hang(head: Doc, indent: Indent, tail: Doc) -> Doc {
-    Doc::Hang {
-        head: Box::new(head),
-        indent,
-        tail: Box::new(tail),
-    }
 }
 
 /// Apply `indent` to the rows that start with text from `doc`.

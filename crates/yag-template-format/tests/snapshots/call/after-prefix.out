@@ -1,17 +1,11 @@
-{{ $x := or
-	.First
-	.Second
-	.Third
-}}
-{{ if or
-	.First
-	.Second
-	.Third
-}}
+{{ $x := or .First
+	.Second .Third .Fourth .Fifth .Sixth }}
+{{ if or .First .Second
+	.Third .Fourth .Fifth .Sixth }}
 	body
 {{ end }}
-{{ return or
-	.First
-	.Second
-	.Third
-}}
+{{ return or .First
+	.Second .Third .Fourth .Fifth .Sixth }}
+
+{{/* A value stays beside the prefix even if it is too long. */}}
+{{ $url := "https://example.com/a/long/path" }}

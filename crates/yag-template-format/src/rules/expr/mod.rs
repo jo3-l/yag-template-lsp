@@ -3,7 +3,7 @@
 use yag_template_syntax::ast::{AstNode, AstToken, Expr, ExprFieldChain, Pipeline};
 
 use crate::lower::Formatter;
-use crate::pretty::{Doc, concat, group, soft_break, soft_line, space, text, try_concat};
+use crate::pretty::{Doc, concat, group, soft_line, space, text, try_concat};
 
 mod call;
 
@@ -15,7 +15,7 @@ impl Formatter<'_> {
             Expr::ExprCall(expr) => self.expr_call(expr),
             Expr::Parenthesized(expr) => {
                 let inner = self.expr(expr.inner_expr()?)?;
-                Some(group(concat([text("("), inner, soft_break(), text(")")])))
+                Some(concat([text("("), inner, text(")")]))
             }
             Expr::Pipeline(expr) => self.pipeline(expr),
             Expr::ContextAccess(expr) => Some(text(expr.syntax().text().to_owned())),
@@ -34,20 +34,10 @@ impl Formatter<'_> {
         }
     }
 
-    /// Lower an expression following a keyword, assignment operator, or other
-    /// prefix. Calls and opening parentheses stay with that prefix and own
-    /// their internal breaks.
+    /// Format an expression after a keyword, assignment operator, or other
+    /// prefix. It starts on the row of that prefix and owns its internal breaks.
     pub(super) fn prefixed_expr(&self, expr: Expr) -> Option<Doc> {
-        // Calls and parentheses own their first possible break, so their opening
-        // head stays beside the prefix. Other expressions may break before the
-        // entire expression.
-        let stays_with_prefix = matches!(expr, Expr::FuncCall(_) | Expr::ExprCall(_) | Expr::Parenthesized(_));
-        let expr = self.expr(expr)?;
-        Some(if stays_with_prefix {
-            concat([space(), expr])
-        } else {
-            self.indent_if_broken(concat([soft_line(), expr]))
-        })
+        Some(concat([space(), self.expr(expr)?]))
     }
 }
 
@@ -69,6 +59,6 @@ impl Formatter<'_> {
 
     fn assignment(&self, op: &str, var: Option<String>, value: Option<Expr>) -> Option<Doc> {
         let value = self.prefixed_expr(value?)?;
-        Some(group(concat([text(var?), space(), text(op), value])))
+        Some(concat([text(var?), space(), text(op), value]))
     }
 }

@@ -1,4 +1,2 @@
 {{ $member := (index .Members
-	"first"
-	"second"
-) }}{{ .Name.First.Secondary1 }}
+	"first" "second" "third" "fourth") }}{{ .Name.First.Secondary1 }}

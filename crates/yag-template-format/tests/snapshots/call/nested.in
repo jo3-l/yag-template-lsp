@@ -1,8 +1,9 @@
 ---
-max_width = 14
+max_width = 30
 continuation_indent = 2
 ---
-{{$value := print (printf "%s" .Name)}}
-{{if print .A .B .C}}
-body
-{{end}}
+{{/* A nested call that fits on its own row moves there whole. */}}
+{{$value := print "first argument" (printf "%s" .Second) .Third}}
+
+{{/* One that does not fit gives each argument a row. */}}
+{{$value := print "first" (printf "%s and also %s" .Second .Third .Fourth .Fifth) .Sixth}}

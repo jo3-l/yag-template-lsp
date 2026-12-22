@@ -4,7 +4,7 @@ use yag_template_syntax::ast::{LeftDelim, RightDelim};
 
 use crate::DelimiterPadding;
 use crate::lower::Formatter;
-use crate::pretty::{Doc, closing_line, concat, group, text};
+use crate::pretty::{Doc, closing_padding, concat, text};
 
 impl Formatter<'_> {
     pub(super) fn delimited(&self, (left_delim, right_delim): (LeftDelim, RightDelim), body: Doc) -> Doc {
@@ -24,12 +24,12 @@ impl Formatter<'_> {
         } else {
             ("}}", ordinary_padding)
         };
-        group(concat([
+        concat([
             text(left),
             text(left_padding),
             body,
-            closing_line(right_padding),
+            closing_padding(right_padding),
             text(right),
-        ]))
+        ])
     }
 }
