@@ -1,0 +1,13 @@
+{{/* One action per branch stays on one line. */}}
+{{if .A}} {{$x := 1}} {{else}} {{$x := 2}} {{end}}
+
+{{/* A branch with two actions expands every branch. */}}
+{{if .A}} {{$x := 1}} {{else}} {{$x := 2}} {{$y := 2}} {{end}}
+
+{{/* Literal text expands the body. */}}
+{{if .A}} {{$x := 1}}
+text{{end}}
+
+{{/* A multiline comment expands the body. */}}
+{{if .A}} {{/* first
+second */}} {{end}}

@@ -1,15 +1,18 @@
 # Formatter snapshots
 
-Each `.in` file is a complete formatter input. It may begin with YAML front
-matter that configures the supported `FormatOptions` fields; without that
-block, it uses the formatter defaults. Its sibling `.out` file is the
-formatter output exactly as written, with no header or newline normalization.
+Each `.in` file is a complete formatter input, and its sibling `.out` file is
+the exact formatter output. An input may begin with front matter that sets
+formatter options, written like a `yagfmt.toml` file:
 
-Supported front-matter fields are `max_width`, `indent`,
-`continuation_indent`, and `delimiter_padding`. Indentation is `tabs` or
-`{ spaces: <positive width> }`; delimiter padding is `none` or `spaces`.
-Omitted fields use the formatter defaults. Function layouts are deliberately
-not configurable in fixtures.
+```
+---
+max_width = 30
+continuation_indent = 2
+---
+{{ print .First .Second }}
+```
+
+Omitted options use the formatter defaults.
 
 Run
 

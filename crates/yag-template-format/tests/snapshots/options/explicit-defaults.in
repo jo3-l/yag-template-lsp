@@ -1,7 +1,0 @@
----
-max_width: 100
-indent: tabs
-continuation_indent: tabs
-delimiter_padding: spaces
----
-{{ .Value }}

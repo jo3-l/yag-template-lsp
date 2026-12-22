@@ -1,5 +1,5 @@
 ---
-max_width: 20
+max_width = 20
 ---
 {{$x := or .First .Second .Third}}
 {{if or .First .Second .Third}}

@@ -1,10 +1,10 @@
 mod support;
 
-use std::path::{Path, PathBuf};
+use std::fs;
+use std::path::Path;
 
-use support::assert_format_result_preserving_fingerprint;
-use yag_template_envdefs::bundled_envdefs;
-use yag_template_format::{FormatOptions, format};
+use support::{assert_no_failures, files_with_extension, format_checking_contract};
+use yag_template_format::FormatOptions;
 
 const CORPUS_ROOT: &str = "tests/corpus/yagpdb-cc/src";
 
@@ -32,20 +32,21 @@ fn packed_corpus_respects_formatter_contract_at_a_narrow_width() {
 
 fn assert_corpus_respects_contract(max_width: usize, prepare_source: fn(&str) -> String) {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join(CORPUS_ROOT);
-    let templates = template_files(&root);
+    let templates = files_with_extension(&root, "tmpl");
     assert!(!templates.is_empty(), "no templates found in {}", root.display());
-    let envdefs = bundled_envdefs::load();
     let options = FormatOptions {
         max_width,
         ..FormatOptions::default()
     };
 
+    let mut failures = Vec::new();
     for path in templates {
-        let source = std::fs::read_to_string(&path).unwrap_or_else(|error| panic!("{}: {error}", path.display()));
-        let source = prepare_source(&source);
-        let result = format(&source, envdefs, &options);
-        assert_format_result_preserving_fingerprint(&source, &options, &result, path.display());
+        let source = fs::read_to_string(&path).unwrap_or_else(|error| panic!("{}: {error}", path.display()));
+        if let Err(problem) = format_checking_contract(&prepare_source(&source), &options) {
+            failures.push(format!("{}: {problem}", path.display()));
+        }
     }
+    assert_no_failures(&failures);
 }
 
 /// Join each line ending in an action with the line after it, so that actions
@@ -61,20 +62,4 @@ fn pack_actions(source: &str) -> String {
         }
     }
     packed
-}
-
-fn template_files(directory: &Path) -> Vec<PathBuf> {
-    let mut files = Vec::new();
-    for entry in std::fs::read_dir(directory).unwrap_or_else(|error| panic!("{}: {error}", directory.display())) {
-        let path = entry
-            .unwrap_or_else(|error| panic!("{}: {error}", directory.display()))
-            .path();
-        if path.is_dir() {
-            files.extend(template_files(&path));
-        } else if path.extension().is_some_and(|extension| extension == "tmpl") {
-            files.push(path);
-        }
-    }
-    files.sort();
-    files
 }

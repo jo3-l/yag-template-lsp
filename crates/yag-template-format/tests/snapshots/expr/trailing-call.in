@@ -1,5 +1,5 @@
 ---
-max_width: 48
+max_width = 48
 ---
 {{ sendMessage nil (cembed "title" "Example" "description" "A description that expands the embed" "color" 14232643) }}
 {{ .Set "Out" (sdict "title" "Deathmatch" "description" "A description that expands the dictionary" "color" 14232643) }}

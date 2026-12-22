@@ -1,5 +1,5 @@
 ---
-indent: { spaces: 2 }
+indent = 2
 ---
 {{if .Outer}}
 {{with .Inner}}

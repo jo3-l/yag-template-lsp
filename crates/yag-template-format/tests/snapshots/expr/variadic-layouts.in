@@ -1,5 +1,5 @@
 ---
-max_width: 42
+max_width = 42
 ---
 {{ parseArgs 1 "invalid arguments" (carg "string" "first") (carg "int" "second") (carg "bool" "third") }}
 {{ parseArgs 1 "a description which is much too long to fit beside the callee" (carg "string" "first") (carg "int" "second") }}

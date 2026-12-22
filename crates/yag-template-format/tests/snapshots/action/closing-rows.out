@@ -8,12 +8,6 @@
 	"c" "d"
 	"e" "f"
 ) }}
-{{ $a := ((sdict
-	"a" "b"
-	"c" "d"
-	"e" "f"
-)
-) }}
 {{ $a :=
 	(sdict "a" "b" "c" "d" "e" "f").Field
 }}

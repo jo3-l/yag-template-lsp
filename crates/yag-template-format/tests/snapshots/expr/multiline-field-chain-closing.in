@@ -1,4 +1,4 @@
 ---
-max_width: 30
+max_width = 30
 ---
 {{ (index .Members "first" "second").User }}

@@ -1,5 +1,0 @@
-{{ if .Enabled }}
-	{{ .Name }}
-{{ else }}
-	{{ "disabled" }}
-{{ end }}

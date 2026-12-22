@@ -1,5 +1,5 @@
 ---
-delimiter_padding: spaces
+delimiter_padding = "spaces"
 ---
 {{/* comment */}}
 {{- $value := .User -}}

@@ -1,7 +1,11 @@
-use std::fmt::Display;
+// Each test binary uses only some of these helpers.
+#![allow(dead_code)]
+
+use std::fs;
+use std::path::{Path, PathBuf};
 
 use yag_template_envdefs::bundled_envdefs;
-use yag_template_format::{FormatDiagnosticKind, FormatOptions, FormatResult, format};
+use yag_template_format::{FormatOptions, format};
 use yag_template_syntax::{SyntaxElement, SyntaxKind, SyntaxNode};
 
 /// Owned, test-only representation of the parts of a template that formatting
@@ -102,30 +106,58 @@ fn byte_offset(position: impl Into<u32>) -> usize {
     position.into() as usize
 }
 
-#[allow(dead_code)]
-pub fn assert_format_result_preserving_fingerprint(
-    source: &str,
-    options: &FormatOptions,
-    formatted: &FormatResult,
-    context: impl Display,
-) {
-    let input_fingerprint = fingerprint(source);
+/// Format `source` and check the guarantees that hold for every valid template:
+/// the output parses, has the same fingerprint, and is unchanged by a second
+/// pass. Returns the output, or a description of the broken guarantee.
+pub fn format_checking_contract(source: &str, options: &FormatOptions) -> Result<String, String> {
+    let envdefs = bundled_envdefs::load();
+    let first = format(source, envdefs, options);
+    if !first.diagnostics.is_empty() {
+        return Err(format!("input does not parse: {:?}", first.diagnostics));
+    }
+    let second = format(&first.text, envdefs, options);
+    if !second.diagnostics.is_empty() {
+        return Err(format!(
+            "output does not parse: {:?}\noutput:\n{}",
+            second.diagnostics, first.text
+        ));
+    }
+    if fingerprint(&first.text) != fingerprint(source) {
+        return Err(format!(
+            "formatting changed the template's content\noutput:\n{}",
+            first.text
+        ));
+    }
+    if second.text != first.text {
+        return Err(format!(
+            "formatting is not idempotent\nfirst pass:\n{}\nsecond pass:\n{}",
+            first.text, second.text
+        ));
+    }
+    Ok(first.text)
+}
+
+/// All files under `directory` with the given extension, in a stable order.
+pub fn files_with_extension(directory: &Path, extension: &str) -> Vec<PathBuf> {
+    let mut files = Vec::new();
+    for entry in fs::read_dir(directory).unwrap_or_else(|error| panic!("{}: {error}", directory.display())) {
+        let path = entry.unwrap().path();
+        if path.is_dir() {
+            files.extend(files_with_extension(&path, extension));
+        } else if path.extension().is_some_and(|actual| actual == extension) {
+            files.push(path);
+        }
+    }
+    files.sort();
+    files
+}
+
+/// Panic with every failure, if there are any.
+pub fn assert_no_failures(failures: &[String]) {
     assert!(
-        formatted
-            .diagnostics
-            .iter()
-            .all(|diagnostic| diagnostic.kind != FormatDiagnosticKind::ParseError),
-        "{context}: formatter reported a parse error: {:?}",
-        formatted.diagnostics
-    );
-    let output_fingerprint = fingerprint(&formatted.text);
-    assert_eq!(
-        output_fingerprint, input_fingerprint,
-        "{context}: formatter changed semantic template shape"
-    );
-    assert_eq!(
-        format(&formatted.text, bundled_envdefs::load(), options).text,
-        formatted.text,
-        "{context}: formatter is not idempotent"
+        failures.is_empty(),
+        "{} failed:\n\n{}",
+        failures.len(),
+        failures.join("\n\n")
     );
 }

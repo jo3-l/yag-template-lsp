@@ -133,7 +133,9 @@ fn input_directory(path: &Path) -> Result<PathBuf, ConfigError> {
         .ok_or_else(|| ConfigError::new(path, "input path has no parent directory"))
 }
 
-fn parse_options(path: &Path, source: &str) -> Result<FormatOptions, ConfigError> {
+/// Parse the contents of a configuration file, applying it over
+/// [`FormatOptions::default`]. `path` is only used to report errors.
+pub fn parse_options(path: &Path, source: &str) -> Result<FormatOptions, ConfigError> {
     let file_options =
         toml::from_str::<FileOptions>(source).map_err(|error| ConfigError::new(path, error.to_string()))?;
     file_options.apply(path)

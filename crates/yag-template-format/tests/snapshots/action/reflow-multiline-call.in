@@ -1,5 +1,5 @@
 ---
-max_width: 22
+max_width = 22
 ---
 {{print
   .First

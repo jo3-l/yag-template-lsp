@@ -1,0 +1,6 @@
+{{while  .Running}}
+{{if .Skip}}{{continue}}{{end}}
+{{if .Done}}{{break}}{{end}}
+{{else}}
+never ran
+{{end}}

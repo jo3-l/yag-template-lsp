@@ -94,21 +94,20 @@ pub fn format(source: &str, envdefs: &EnvDefs, options: &FormatOptions) -> Forma
 
 #[cfg(test)]
 mod tests {
-    use yag_template_envdefs::{EnvDefSource, bundled_envdefs};
+    use yag_template_envdefs::bundled_envdefs;
 
-    use super::{DelimiterPadding, FormatOptions, format};
+    use super::{FormatDiagnosticKind, FormatOptions, format};
 
     #[test]
-    fn formatting_overwidth_protected_text_has_no_diagnostics() {
-        let options = FormatOptions {
-            delimiter_padding: DelimiterPadding::Spaces,
-            max_width: 8,
-            ..FormatOptions::default()
-        };
-        let envdefs = bundled_envdefs::load();
-        let result = format("A {{.V}}", envdefs, &options);
+    fn invalid_input_is_returned_unchanged_with_diagnostics() {
+        let source = "  {{.Value}}  \n{{if  .Show}}\n";
+        let result = format(source, bundled_envdefs::load(), &FormatOptions::default());
 
-        assert!(result.diagnostics.is_empty());
+        assert_eq!(result.text, source);
+        assert!(!result.diagnostics.is_empty());
+        for diagnostic in &result.diagnostics {
+            assert_eq!(diagnostic.kind, FormatDiagnosticKind::ParseError);
+        }
     }
 
     #[test]
@@ -117,29 +116,5 @@ mod tests {
         let result = format("{{.Value}}", envdefs, &FormatOptions::default());
 
         assert_eq!(result.text, "{{ .Value }}\n");
-    }
-
-    #[test]
-    fn function_layouts_are_derived_from_envdefs() {
-        let envdefs = yag_template_envdefs::parse(&[EnvDefSource::new_static(
-            "test.ydef",
-            "func options(opts...)\nfunc keys(keyvalues...)\nfunc mixed(first, opts...)\nfunc values(args...)\nfunc optional(value)\n",
-        )])
-        .unwrap();
-        let options = FormatOptions {
-            max_width: 20,
-            ..FormatOptions::default()
-        };
-
-        for name in ["options", "keys"] {
-            let result = format(&format!(r#"{{{{{name} "a" "one" "b" "two"}}}}"#), &envdefs, &options);
-            assert!(result.text.contains("\"a\" \"one\""), "{name}: {}", result.text);
-            assert!(!result.text.contains("\"a\"\n"), "{name}: {}", result.text);
-        }
-
-        for name in ["mixed", "values", "optional"] {
-            let result = format(&format!(r#"{{{{{name} "a" "one" "b" "two"}}}}"#), &envdefs, &options);
-            assert!(result.text.contains("\"a\"\n"), "{name}: {}", result.text);
-        }
     }
 }

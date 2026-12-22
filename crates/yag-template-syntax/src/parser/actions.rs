@@ -389,6 +389,7 @@ fn template_block(p: &mut Parser) {
 fn block_clause(p: &mut Parser) {
     let block_clause = p.start(SyntaxKind::BlockClause);
     left_delim(p);
+    p.eat_whitespace();
     p.expect(SyntaxKind::Block);
     p.expect_whitespace("after `block` keyword");
 
