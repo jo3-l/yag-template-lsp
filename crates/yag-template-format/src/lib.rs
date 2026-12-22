@@ -3,6 +3,9 @@
 //! Invalid input is always returned unchanged. The current lowering stages
 //! format delimiter padding, parsed block indentation, and ordinary expression
 //! layout. Function-specific layouts are derived from the supplied EnvDefs.
+//!
+//! `{{/* fmt: skip */}}` keeps the next action as written, and
+//! `{{/* fmt: off */}}` keeps everything up to `{{/* fmt: on */}}`.
 
 use yag_template_envdefs::EnvDefs;
 use yag_template_syntax::SyntaxNode;

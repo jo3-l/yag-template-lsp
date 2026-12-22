@@ -1,0 +1,61 @@
+{{/* Skip applies to the next action only. */}}
+{{/* fmt: skip */}}
+{{$x   :=   1}}
+{{ $y := 2 }}
+{{/* fmt: skip */}}
+{{$x:=1}}
+{{ $y := 2 }}
+{{- /* fmt: skip */ -}}
+
+{{$matrix := cslice
+	1 0
+	0 1}}
+
+{{/* It covers the whole block. */}}
+{{ if .A }}
+	{{/* fmt: skip */}}
+	{{if .B}}
+      {{$x:=1}}
+    {{else}}  {{$x:=2}}
+  {{end}}
+	{{ $y := 2 }}
+{{ end }}
+
+{{/* Text in the way, or the end of the body, cancels it. */}}
+{{/* fmt: skip */}} text {{ $x := 1 }}
+{{ if .A }}
+	{{/* fmt: skip */}}
+{{ end }}
+{{ $x := 1 }}
+
+{{/* Everything between off and on is kept. */}}
+{{ if .A }}
+	{{/* fmt: off */}}
+  {{$x:=1}}   {{$y:=2}}
+      text  
+
+ {{if .B}}{{$x:=1}}{{end}}
+	{{/* fmt: on */}}
+	{{ $x := 1 }}
+{{ end }}
+{{/* fmt: off */}}{{$x:=1}} {{$y:=2}}{{/* fmt: on */}}
+{{ $x := 1 }}
+
+{{/* Off lasts until the end of its body. */}}
+{{ if .A }}
+	{{/* fmt: off */}}
+  {{$x:=1}}
+{{ else }}
+	{{ $x := 2 }}
+{{ end }}
+
+{{/* On in a nested body does not end the region. */}}
+{{/* fmt: off */}}
+{{if .A}} {{/* fmt: on */}} {{$x:=1}} {{end}}
+{{$x:=2}}
+{{/* fmt: on */}}
+
+{{/* Without on, the rest of the file is kept. */}}
+{{/* fmt: off */}}
+  {{$x:=1}}
+{{$y:=2}}

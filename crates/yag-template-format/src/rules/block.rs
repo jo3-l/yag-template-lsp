@@ -11,6 +11,7 @@ use yag_template_syntax::ast::{Action, ActionList, ActionOrText, AstNode, AstTok
 
 use crate::lower::Formatter;
 use crate::pretty::{Doc, concat, empty, hard_line, indent, soft_break, soft_line, space, text};
+use crate::rules::ignore::{IgnoreComment, ends_with_formatting_off, ignored_region, split_at_fmt_on};
 
 impl Formatter<'_> {
     pub(crate) fn root(&self, root: &Root) -> Doc {
@@ -44,33 +45,59 @@ impl Formatter<'_> {
             separator.clone()
         };
         let leading = edge(elements.first(), range.start(), leading_separator);
-        let trailing = edge(elements.last(), range.end(), separator);
+        let trailing = if ends_with_formatting_off(&elements) {
+            empty()
+        } else {
+            edge(elements.last(), range.end(), separator)
+        };
         indent(self.options.indent, concat([leading, concat(siblings), trailing]))
     }
 
     /// Format each element, putting `separator` between neighboring actions
-    /// where the formatter owns the space. Reflowable whitespace is dropped.
+    /// where the formatter owns the space. Reflowable whitespace is dropped, and
+    /// elements covered by an [`IgnoreComment`] are kept as written.
     fn siblings(&self, elements: &[ActionOrText], separator: &Doc) -> Vec<Doc> {
         let mut docs = Vec::new();
         let mut follows_action = false;
-        for (index, element) in elements.iter().enumerate() {
+        let mut skips_next_action = false;
+        let mut remaining = elements;
+        while let [element, following @ ..] = remaining {
             match element {
                 ActionOrText::Action(action) => {
                     if follows_action && !self.protected_lines.contains(action.text_range().start()) {
-                        let is_trailing_comment = rest_of_line_is_comments(&elements[index..]);
+                        let is_trailing_comment = rest_of_line_is_comments(remaining);
                         docs.push(if is_trailing_comment {
                             space()
                         } else {
                             separator.clone()
                         });
                     }
-                    docs.push(self.action(action));
+                    docs.push(if skips_next_action {
+                        text(action.syntax().text().to_owned())
+                    } else {
+                        self.action(action)
+                    });
+
+                    let ignore_comment = IgnoreComment::from_action(action);
+                    skips_next_action = ignore_comment == Some(IgnoreComment::Skip);
                     follows_action = true;
+                    remaining = following;
+                    if ignore_comment == Some(IgnoreComment::Off) {
+                        let (ignored, rest) = split_at_fmt_on(following);
+                        docs.push(ignored_region(ignored));
+                        follows_action = false;
+                        remaining = rest;
+                    }
                 }
-                ActionOrText::Text(text) if self.is_reflowable(text) => {}
                 ActionOrText::Text(text) => {
-                    docs.push(self.literal_text(text));
-                    follows_action = false;
+                    if !self.is_reflowable(text) {
+                        docs.push(self.literal_text(text));
+                        follows_action = false;
+                    }
+                    if !text.get().trim().is_empty() {
+                        skips_next_action = false;
+                    }
+                    remaining = following;
                 }
             }
         }
