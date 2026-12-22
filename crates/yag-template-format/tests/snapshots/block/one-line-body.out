@@ -1,6 +1,14 @@
 {{/* One action per branch stays on one line. */}}
 {{ if .A }} {{ $x := 1 }} {{ else }} {{ $x := 2 }} {{ end }}
 
+{{/* A body that does not fit is expanded. */}}
+{{ if and $isUnderAge $banUnderAge (not $isMod) }}
+	{{ execAdmin "ban" $user "Users under 13 are not allowed in this server." }}
+{{ end }}
+
+{{/* An empty body collapses. */}}
+{{ if .A }}{{ end }}
+
 {{/* A branch with two actions expands every branch. */}}
 {{ if .A }}
 	{{ $x := 1 }}
@@ -18,4 +26,12 @@
 {{ if .A }}
 	{{/* first
 second */}}
+{{ end }}
+
+{{/* A nested block that expands also expands the block around it. */}}
+{{ range .Items }}
+	{{ if .A }}
+		{{ $x := 1 }}
+		{{ $y := 2 }}
+	{{ end }}
 {{ end }}

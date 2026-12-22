@@ -1,0 +1,15 @@
+---
+max_width = 22
+---
+{{/* Newlines inside an action do not affect its layout. */}}
+{{
+  .User
+}}
+{{print
+  .First
+  }}
+{{print
+  .First .Second
+  .Third}}
+{{- $value := print .First .Second .Third
+-}}

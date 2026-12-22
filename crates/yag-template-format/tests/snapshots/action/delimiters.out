@@ -1,0 +1,9 @@
+{{/* Ordinary delimiters are padded; trim markers are kept. */}}
+{{ return }}
+{{- return -}}
+{{ $value := .User.Name }}
+{{- $value := .User.Name -}}
+{{ template "card" . }}
+{{- if .Show -}}
+	trimmed body
+{{- end -}}

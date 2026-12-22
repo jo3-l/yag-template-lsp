@@ -1,6 +1,0 @@
----
-max_width = 12
-continuation_indent = 2
----
-{{print .A .B .C}}
-{{.Value | first | second}}

@@ -1,1 +1,0 @@
-{{ $id := sendMessageRetID nil (cembed "title" "Leaderboard") }}

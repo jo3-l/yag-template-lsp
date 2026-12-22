@@ -1,6 +1,8 @@
-{{ if .Show }}
-  bar baz  
-Hello {{ .Name }}
-{{ else }}
+{{if  .Show}}
+  body  
+Hello {{.Name}}
+{{else if  .Admin}}
+  admin
+{{else}}
   fallback  
-{{ end }}
+{{end}}

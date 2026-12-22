@@ -1,0 +1,16 @@
+---
+max_width = 42
+---
+{{/* Fixed arguments stay together, and each variadic argument gets a row. */}}
+{{ parseArgs 1 "invalid arguments" (carg "string" "first") (carg "int" "second") (carg "bool" "third") }}
+{{ joinStr ", " "alpha" "beta" "gamma" "delta" }}
+
+{{/* Fixed arguments that do not fit get a row each. */}}
+{{ parseArgs 1 "a description which is much too long to fit beside the callee" (carg "string" "first") (carg "int" "second") }}
+
+{{/* Key/value arguments are laid out in pairs. */}}
+{{ sdict "first" "one" "second" "two" "third" "three" }}
+{{ editThread .Thread "slowmode" 10 "auto_archive_duration" 1440 }}
+
+{{/* A key without a value gets its own row. */}}
+{{ sdict "first" "one" "second" "two" "dangling" }}

@@ -1,0 +1,15 @@
+{{/* Spacing between actions is kept on a line with a display action. */}}
+{{  .First  }}{{  .Second  }}
+{{.First}}  {{.Second}}
+{{if .Show}}{{.Name}}{{$seen := 1}}{{end}}
+{{if .Show}}  {{.Name}}  {{$seen := 1}}  {{end}}
+{{if .Outer}}
+{{if .Inner}}
+{{.Name}}{{$seen := 1}}{{end}}{{end}}
+
+{{/* It is also kept on a line with literal text. */}}
+Hello {{if .Show}}bar{{else}}baz{{end}}
+Hello  {{$x := 1}}{{$y := 2}}
+
+{{/* Actions on any other line each get their own row. */}}
+{{$x := 1}} {{$y := 2}}

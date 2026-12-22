@@ -1,2 +1,0 @@
-{{ $first := print "first" "value" }}
-{{ $second := print "second" "value" }}

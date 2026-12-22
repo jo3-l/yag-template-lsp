@@ -3,3 +3,12 @@
 {{ else }}
 	none
 {{ end }}
+{{ range $item := .Items }}
+	item
+{{ end }}
+{{ range $index, $item := .Items }}
+	item
+{{ end }}
+{{ range $index, $item = .Items }}
+	item
+{{ end }}
