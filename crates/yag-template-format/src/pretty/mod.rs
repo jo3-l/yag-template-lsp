@@ -107,16 +107,6 @@ pub(super) fn try_concat(parts: impl IntoIterator<Item = Option<Doc>>) -> Option
     parts.into_iter().collect::<Option<Vec<_>>>().map(concat)
 }
 
-/// Join document fragments with `separator`, returning an empty document for
-/// an empty iterator.
-pub(super) fn join(separator: Doc, parts: impl IntoIterator<Item = Doc>) -> Doc {
-    let mut parts = parts.into_iter();
-    let Some(first) = parts.next() else {
-        return empty();
-    };
-    concat(std::iter::once(first).chain(parts.flat_map(|part| [separator.clone(), part])))
-}
-
 /// An empty document fragment.
 pub(super) fn empty() -> Doc {
     concat([])

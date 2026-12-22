@@ -1,297 +1,179 @@
 //! Declarative document rules for template actions.
 
 use yag_template_syntax::ast::{
-    Action, ActionList, ActionOrText, AstNode, AstToken, ElseBranch, ElseClause, EndClause, Expr, IfAction, LeftDelim,
-    RangeClause, RangeLoop, RightDelim, TemplateBlock, TemplateDefinition, TryCatchAction, WhileLoop, WithAction,
+    Action, ActionList, ActionOrText, AstNode, AstToken, ElseBranch, EndClause, Expr, IfAction, LeftDelim, RangeLoop,
+    RightDelim, TemplateBlock, TemplateDefinition, TemplateInvocation, TryCatchAction, WhileLoop, WithAction,
 };
+use yag_template_syntax::{SyntaxKind, SyntaxNode};
 
 use crate::lower::Formatter;
-use crate::pretty::{Doc, concat, empty, join, space, text, try_concat};
+use crate::pretty::{Doc, concat, text, try_concat};
 
 impl Formatter<'_> {
     /// Format an action atomically. A rule that cannot construct a complete
     /// document leaves the original typed action untouched.
-    pub(super) fn action(&self, action: Action) -> Doc {
-        let try_format = || -> Option<Doc> {
-            match &action {
-                Action::Comment(action) => Some(text(action.syntax().text().to_owned())),
-                Action::TemplateDefinition(action) => self.template_definition(action),
-                Action::TemplateBlock(action) => self.template_block(action),
-                Action::TemplateInvocation(action) => self.template_or_block_clause(
-                    action.delims()?,
-                    "template",
-                    action.template_name()?.syntax().text().to_string(),
-                    action.context_data(),
-                ),
-                Action::Return(action) => self.kw_then_expr(action.delims()?, "return", action.expr()?),
-                Action::If(action) => self.if_action(action),
-                Action::With(action) => self.with_action(action),
-                Action::Range(action) => self.range_action(action),
-                Action::While(action) => self.while_action(action),
-                Action::Break(action) => self.kw(action.delims()?, "break"),
-                Action::Continue(action) => self.kw(action.delims()?, "continue"),
-                Action::TryCatch(action) => self.try_catch_action(action),
-                Action::ExprAction(action) => {
-                    let expr = self.expr(action.expr()?)?;
-                    Some(self.delimited(action.delims()?, expr))
-                }
-            }
-        };
-        try_format().unwrap_or_else(|| text(action.syntax().text().to_owned()))
+    pub(super) fn action(&self, action: &Action) -> Doc {
+        let compact = is_compact(action.syntax());
+        self.try_action(action, compact)
+            .unwrap_or_else(|| text(action.syntax().text().to_owned()))
+            .group_if(compact)
     }
 
-    fn template_definition(&self, tmpldef: &TemplateDefinition) -> Option<Doc> {
-        let allow_compact = allows_compact(tmpldef);
-
-        let clause = tmpldef.clause()?;
-        let formatted_clause = self.delimited(
-            clause.delims()?,
-            concat([
-                text("define "),
-                text(clause.template_name()?.syntax().text().to_string()),
-            ]),
-        );
-        Some(
-            concat([
-                formatted_clause,
-                self.body(tmpldef.template_body()?, allow_compact),
-                self.end_clause(&tmpldef.end_clause()?)?,
-            ])
-            .group_if(allow_compact),
-        )
+    fn try_action(&self, action: &Action, compact: bool) -> Option<Doc> {
+        match action {
+            Action::Comment(comment) => Some(text(comment.syntax().text().to_owned())),
+            Action::TemplateDefinition(define) => self.template_definition(define, compact),
+            Action::TemplateBlock(block) => self.template_block(block, compact),
+            Action::TemplateInvocation(invocation) => self.template_invocation(invocation),
+            Action::Return(return_) => self.clause(return_.delims()?, "return", return_.expr()),
+            Action::If(if_) => self.if_action(if_, compact),
+            Action::With(with) => self.with_action(with, compact),
+            Action::Range(range) => self.range_action(range, compact),
+            Action::While(while_) => self.while_action(while_, compact),
+            Action::Break(break_) => self.clause(break_.delims()?, "break", None),
+            Action::Continue(continue_) => self.clause(continue_.delims()?, "continue", None),
+            Action::TryCatch(try_catch) => self.try_catch_action(try_catch, compact),
+            Action::ExprAction(action) => Some(self.delimited(action.delims()?, self.expr(action.expr()?)?)),
+        }
     }
 
-    fn template_block(&self, tmplblock: &TemplateBlock) -> Option<Doc> {
-        let allow_compact = allows_compact(tmplblock);
-        let clause = tmplblock.clause()?;
-        Some(
-            concat([
-                self.template_or_block_clause(
-                    clause.delims()?,
-                    "block",
-                    clause.template_name()?.syntax().text().to_string(),
-                    clause.context_data(),
-                )?,
-                self.body(tmplblock.template_body()?, allow_compact),
-                self.end_clause(&tmplblock.end_clause()?)?,
-            ])
-            .group_if(allow_compact),
-        )
+    fn template_definition(&self, define: &TemplateDefinition, compact: bool) -> Option<Doc> {
+        let clause = define.clause()?;
+        let head = format!("define {}", clause.template_name()?.syntax().text());
+        Some(concat([
+            self.clause(clause.delims()?, &head, None)?,
+            self.body(define.template_body()?, compact),
+            self.end_clause(define.end_clause()?)?,
+        ]))
     }
 
-    fn if_action(&self, if_: &IfAction) -> Option<Doc> {
-        let allow_compact = allows_compact(if_);
+    fn template_block(&self, block: &TemplateBlock, compact: bool) -> Option<Doc> {
+        let clause = block.clause()?;
+        let head = format!("block {}", clause.template_name()?.syntax().text());
+        Some(concat([
+            self.clause(clause.delims()?, &head, clause.context_data())?,
+            self.body(block.template_body()?, compact),
+            self.end_clause(block.end_clause()?)?,
+        ]))
+    }
+
+    fn template_invocation(&self, invocation: &TemplateInvocation) -> Option<Doc> {
+        let head = format!("template {}", invocation.template_name()?.syntax().text());
+        self.clause(invocation.delims()?, &head, invocation.context_data())
+    }
+
+    fn if_action(&self, if_: &IfAction, compact: bool) -> Option<Doc> {
         let clause = if_.clause()?;
-        Some(
-            concat([
-                self.kw_then_expr(clause.delims()?, "if", clause.condition()?)?,
-                self.body(if_.body()?, allow_compact),
-                self.else_branches(if_.else_branches(), allow_compact)?,
-                self.end_clause(&if_.end_clause()?)?,
-            ])
-            .group_if(allow_compact),
-        )
+        Some(concat([
+            self.clause(clause.delims()?, "if", clause.condition())?,
+            self.body(if_.body()?, compact),
+            self.else_branches(if_.else_branches(), compact)?,
+            self.end_clause(if_.end_clause()?)?,
+        ]))
     }
 
-    fn with_action(&self, with: &WithAction) -> Option<Doc> {
-        let allow_compact = allows_compact(with);
+    fn with_action(&self, with: &WithAction, compact: bool) -> Option<Doc> {
         let clause = with.clause()?;
-        Some(
-            concat([
-                self.kw_then_expr(clause.delims()?, "with", clause.condition()?)?,
-                self.body(with.body()?, allow_compact),
-                self.else_branches(with.else_branches(), allow_compact)?,
-                self.end_clause(&with.end_clause()?)?,
-            ])
-            .group_if(allow_compact),
-        )
+        Some(concat([
+            self.clause(clause.delims()?, "with", clause.condition())?,
+            self.body(with.body()?, compact),
+            self.else_branches(with.else_branches(), compact)?,
+            self.end_clause(with.end_clause()?)?,
+        ]))
     }
 
-    fn else_branches(&self, branches: impl Iterator<Item = ElseBranch>, allow_compact: bool) -> Option<Doc> {
-        try_concat(branches.map(|branch| {
+    fn range_action(&self, range: &RangeLoop, compact: bool) -> Option<Doc> {
+        let clause = range.clause()?;
+        let variables = clause.iteration_vars().map(|variable| variable.name().to_owned());
+        let variables = variables.collect::<Vec<_>>().join(", ");
+        let head = if clause.declares_vars() {
+            format!("range {variables} :=")
+        } else if clause.assigns_vars() {
+            format!("range {variables} =")
+        } else {
+            "range".to_owned()
+        };
+        Some(concat([
+            self.clause(clause.delims()?, &head, clause.expr())?,
+            self.body(range.body()?, compact),
+            self.else_branches(range.else_branch(), compact)?,
+            self.end_clause(range.end_clause()?)?,
+        ]))
+    }
+
+    fn while_action(&self, while_: &WhileLoop, compact: bool) -> Option<Doc> {
+        let clause = while_.clause()?;
+        Some(concat([
+            self.clause(clause.delims()?, "while", clause.condition())?,
+            self.body(while_.body()?, compact),
+            self.else_branches(while_.else_branch(), compact)?,
+            self.end_clause(while_.end_clause()?)?,
+        ]))
+    }
+
+    fn try_catch_action(&self, try_catch: &TryCatchAction, compact: bool) -> Option<Doc> {
+        Some(concat([
+            self.clause(try_catch.try_clause()?.delims()?, "try", None)?,
+            self.body(try_catch.try_body()?, compact),
+            self.clause(try_catch.catch_clause()?.delims()?, "catch", None)?,
+            self.body(try_catch.catch_body()?, compact),
+            self.end_clause(try_catch.end_clause()?)?,
+        ]))
+    }
+
+    fn else_branches(&self, branches: impl IntoIterator<Item = ElseBranch>, compact: bool) -> Option<Doc> {
+        try_concat(branches.into_iter().map(|branch| {
             let clause = branch.clause()?;
+            let condition = clause.condition();
+            let head = if condition.is_some() { "else if" } else { "else" };
             Some(concat([
-                self.else_clause(&clause)?,
-                self.body(branch.body()?, allow_compact),
+                self.clause(clause.delims()?, head, condition)?,
+                self.body(branch.body()?, compact),
             ]))
         }))
     }
 
-    fn else_clause(&self, end: &ElseClause) -> Option<Doc> {
-        match end.condition() {
-            Some(condition) => self.kw_then_expr(end.delims()?, "else if", condition),
-            None => self.kw(end.delims()?, "else"),
-        }
+    fn end_clause(&self, end: EndClause) -> Option<Doc> {
+        self.clause(end.delims()?, "end", None)
     }
 
-    fn range_action(&self, range: &RangeLoop) -> Option<Doc> {
-        let allow_compact = allows_compact(range);
-        let clause = range.clause()?;
-        let else_branch = if let Some(branch) = range.else_branch() {
-            let clause = branch.clause()?;
-            concat([self.else_clause(&clause)?, self.body(branch.body()?, allow_compact)])
-        } else {
-            empty()
+    /// Format `head`, such as `if` or `define "name"`, and the expression that
+    /// follows it, if any, between action delimiters.
+    fn clause(&self, delims: (LeftDelim, RightDelim), head: &str, expr: Option<Expr>) -> Option<Doc> {
+        let content = match expr {
+            Some(expr) => concat([text(head), self.prefixed_expr(expr)?]),
+            None => text(head),
         };
-        Some(
-            concat([
-                self.range_clause(&clause)?,
-                self.body(range.body()?, allow_compact),
-                else_branch,
-                self.end_clause(&range.end_clause()?)?,
-            ])
-            .group_if(allow_compact),
-        )
-    }
-
-    fn range_clause(&self, range_clause: &RangeClause) -> Option<Doc> {
-        let mut variables = range_clause.iteration_vars().peekable();
-        let binding = if variables.peek().is_some() {
-            let assignment = if range_clause.declares_vars() {
-                text(" :=")
-            } else if range_clause.assigns_vars() {
-                text(" =")
-            } else {
-                empty()
-            };
-            concat([
-                space(),
-                join(text(", "), variables.map(|variable| text(variable.name()))),
-                assignment,
-            ])
-        } else {
-            empty()
-        };
-        let expr = self.prefixed_expr(range_clause.expr()?)?;
-        Some(self.delimited(range_clause.delims()?, concat([text("range"), binding, expr])))
-    }
-
-    fn while_action(&self, while_: &WhileLoop) -> Option<Doc> {
-        let allow_compact = allows_compact(while_);
-        let clause = while_.clause()?;
-        let else_branch = if let Some(branch) = while_.else_branch() {
-            let clause = branch.clause()?;
-            concat([self.else_clause(&clause)?, self.body(branch.body()?, allow_compact)])
-        } else {
-            empty()
-        };
-        Some(
-            concat([
-                self.kw_then_expr(clause.delims()?, "while", clause.condition()?)?,
-                self.body(while_.body()?, allow_compact),
-                else_branch,
-                self.end_clause(&while_.end_clause()?)?,
-            ])
-            .group_if(allow_compact),
-        )
-    }
-
-    fn try_catch_action(&self, tc: &TryCatchAction) -> Option<Doc> {
-        let allow_compact = allows_compact(tc);
-        Some(
-            concat([
-                self.kw(tc.try_clause()?.delims()?, "try")?,
-                self.body(tc.try_body()?, allow_compact),
-                self.kw(tc.catch_clause()?.delims()?, "catch")?,
-                self.body(tc.catch_body()?, allow_compact),
-                self.end_clause(&tc.end_clause()?)?,
-            ])
-            .group_if(allow_compact),
-        )
-    }
-
-    fn end_clause(&self, end: &EndClause) -> Option<Doc> {
-        self.kw(end.delims()?, "end")
-    }
-
-    fn template_or_block_clause(
-        &self,
-        delims: (LeftDelim, RightDelim),
-        keyword: &str,
-        template_name: String,
-        context_data: Option<Expr>,
-    ) -> Option<Doc> {
-        let prefix = concat([text(keyword), space(), text(template_name)]);
-        let inner = match context_data {
-            Some(context_data) => concat([prefix, self.prefixed_expr(context_data)?]),
-            None => prefix,
-        };
-        Some(self.delimited(delims, inner))
-    }
-
-    fn kw(&self, delims: (LeftDelim, RightDelim), kw: &str) -> Option<Doc> {
-        Some(self.delimited(delims, text(kw)))
-    }
-
-    fn kw_then_expr(&self, delims: (LeftDelim, RightDelim), kw: &str, expr: Expr) -> Option<Doc> {
-        let expr = self.prefixed_expr(expr)?;
-        Some(self.delimited(delims, concat([text(kw), expr])))
+        Some(self.delimited(delims, content))
     }
 }
 
-fn allows_compact(action: &impl AstNode) -> bool {
-    Action::cast(action.syntax().clone()).is_some_and(is_compact_action)
+/// Whether an action may be laid out on one line: it has no multiline comment,
+/// and each of its bodies contains at most one action, itself compact, and no
+/// literal text.
+fn is_compact(action: &SyntaxNode) -> bool {
+    if action.kind() == SyntaxKind::CommentAction {
+        return !action.text().contains_char('\n');
+    }
+    action.children().all(|child| {
+        if ElseBranch::can_cast(child.kind()) {
+            is_compact(&child)
+        } else if let Some(body) = ActionList::cast(child.clone()) {
+            is_compact_body(&body)
+        } else {
+            true
+        }
+    })
 }
 
-/// Whether a typed action can share a compact compound layout with its
-/// enclosing clause.
-fn is_compact_action(action: Action) -> bool {
-    match action {
-        Action::Comment(action) => !action.syntax().text().contains_char('\n'),
-        Action::TemplateDefinition(action) => action.template_body().is_some_and(is_compact_body),
-        Action::TemplateBlock(action) => action.template_body().is_some_and(is_compact_body),
-        Action::If(action) => {
-            action.body().is_some_and(is_compact_body)
-                && action
-                    .else_branches()
-                    .all(|branch| branch.body().is_some_and(is_compact_body))
-        }
-        Action::With(action) => {
-            action.body().is_some_and(is_compact_body)
-                && action
-                    .else_branches()
-                    .all(|branch| branch.body().is_some_and(is_compact_body))
-        }
-        Action::Range(action) => {
-            action.body().is_some_and(is_compact_body)
-                && action
-                    .else_branch()
-                    .is_none_or(|branch| branch.body().is_some_and(is_compact_body))
-        }
-        Action::While(action) => {
-            action.body().is_some_and(is_compact_body)
-                && action
-                    .else_branch()
-                    .is_none_or(|branch| branch.body().is_some_and(is_compact_body))
-        }
-        Action::TryCatch(action) => {
-            action.try_body().is_some_and(is_compact_body) && action.catch_body().is_some_and(is_compact_body)
-        }
-        Action::TemplateInvocation(_)
-        | Action::Return(_)
-        | Action::Break(_)
-        | Action::Continue(_)
-        | Action::ExprAction(_) => true,
-    }
-}
-
-/// A body is compact when it contains at most one compact action and no
-/// literal content. Whitespace is deliberately ignored: it is either an
-/// existing structural line or formatter-owned layout whitespace.
-fn is_compact_body(body: ActionList) -> bool {
-    let mut action = None;
-    for element in body.actions_with_text() {
-        match element {
-            ActionOrText::Action(next) => {
-                if action.replace(next).is_some() {
-                    return false;
-                }
-            }
-            ActionOrText::Text(text) if text.get().chars().all(char::is_whitespace) => {}
-            ActionOrText::Text(_) => return false,
-        }
-    }
-    action.is_none_or(is_compact_action)
+fn is_compact_body(body: &ActionList) -> bool {
+    let has_literal_text = body.actions_with_text().any(|element| match element {
+        ActionOrText::Text(text) => !text.get().trim().is_empty(),
+        ActionOrText::Action(_) => false,
+    });
+    let mut actions = body.actions();
+    let first_action = actions.next();
+    !has_literal_text && actions.next().is_none() && first_action.is_none_or(|action| is_compact(action.syntax()))
 }
 
 #[cfg(test)]
@@ -299,13 +181,13 @@ mod tests {
     use yag_template_syntax::SyntaxNode;
     use yag_template_syntax::ast::{AstNode, Root};
 
-    use super::allows_compact;
+    use super::is_compact;
 
     fn compact(source: &str) -> bool {
         let parsed = yag_template_syntax::parser::parse(source);
         assert!(parsed.errors.is_empty(), "source did not parse: {:?}", parsed.errors);
         let root = Root::cast(SyntaxNode::new_root(parsed.root)).unwrap();
-        allows_compact(&root.actions().next().unwrap())
+        is_compact(root.actions().next().unwrap().syntax())
     }
 
     #[test]

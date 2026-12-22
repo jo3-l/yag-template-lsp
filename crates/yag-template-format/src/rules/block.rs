@@ -198,7 +198,7 @@ impl<'a> Formatter<'a> {
                     if matches!(previous, Some(ActionOrText::Action(_))) && self.may_reflow_before(action) {
                         parts.push(action_separator.clone());
                     }
-                    parts.push(self.action(action.clone()));
+                    parts.push(self.action(action));
                 }
                 ActionOrText::Text(literal) => {
                     let separates_actions = matches!(previous, Some(ActionOrText::Action(_)))

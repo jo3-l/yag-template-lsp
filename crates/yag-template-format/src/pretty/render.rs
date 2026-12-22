@@ -134,7 +134,7 @@ mod tests {
     use super::render;
     use crate::Indent;
     use crate::pretty::{
-        closing_line, concat, group, hang, hard_line, indent, join, soft_break, soft_line, text, try_concat,
+        closing_line, concat, group, hang, hard_line, indent, soft_break, soft_line, text, try_concat,
     };
 
     #[test]
@@ -227,10 +227,6 @@ mod tests {
     #[test]
     fn helpers_compose_text_and_optional_fragments() {
         assert_eq!(render(&concat([text("range "), text("$items")]), 100), "range $items");
-        assert_eq!(
-            render(&join(text(", "), [text("$first"), text("$second")]), 100),
-            "$first, $second"
-        );
         assert_eq!(
             render(&try_concat([Some(text("left")), Some(text("right"))]).unwrap(), 100),
             "leftright"
