@@ -72,13 +72,13 @@ enum BodyTextFragment<'a> {
 
 impl<'a> Formatter<'a> {
     /// Lower a root document with exactly one final line boundary.
-    pub(crate) fn root(&mut self, root: &Root) -> Doc {
+    pub(crate) fn root(&self, root: &Root) -> Doc {
         let elements = root.actions_with_text().collect::<Vec<_>>();
         concat([self.sequence(&elements, false).doc, hard_line()])
     }
 
     /// Lower one typed compound body and apply its block indentation.
-    pub(crate) fn body(&mut self, body: ActionList, allow_compact: bool) -> Doc {
+    pub(crate) fn body(&self, body: ActionList, allow_compact: bool) -> Doc {
         let elements = body.actions_with_text().collect::<Vec<_>>();
 
         // Reflow whitespace around the boundaries.
@@ -187,7 +187,7 @@ impl<'a> Formatter<'a> {
     /// remaining text is passed to [`lower_text`]. This keeps action
     /// separation policy in one place while typed action rules remain
     /// responsible only for their own syntax.
-    fn sequence(&mut self, elements: &[ActionOrText], allow_compact: bool) -> LoweredSequence {
+    fn sequence(&self, elements: &[ActionOrText], allow_compact: bool) -> LoweredSequence {
         let action_separator = if allow_compact { soft_line() } else { hard_line() };
 
         let mut parts: Vec<Doc> = Vec::new();

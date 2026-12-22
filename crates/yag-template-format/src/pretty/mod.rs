@@ -6,10 +6,6 @@ mod render;
 
 pub(super) use render::render;
 
-/// Identity of a named layout group allocated during lowering.
-#[derive(Debug, Clone, Copy, Eq, PartialEq)]
-pub(crate) struct GroupId(pub(super) usize);
-
 #[derive(Debug, Clone, Eq, PartialEq)]
 pub(super) enum Doc {
     /// A run of output whose surrounding whitespace and line breaks belong to
@@ -20,9 +16,27 @@ pub(super) enum Doc {
     /// An unconditional newline. Unlike `SoftLine`, it never flattens to a
     /// space when enclosed by a `Group`.
     Line,
-    /// A conditional line break: one space in a flat `Group`, or a newline in
-    /// a broken group.
-    SoftLine,
+    /// A conditional line break: `flat` in a flat `Group`, or a newline in a
+    /// broken group.
+    SoftLine { flat: &'static str },
+    /// The conditional line break before an action's `}}`. In a broken group,
+    /// `}}` normally gets its own row:
+    ///
+    /// ```text
+    /// {{ print
+    ///     "first"
+    /// }}
+    /// ```
+    ///
+    /// If the current row already starts with `)`, the break renders as `flat`
+    /// instead, so `}}` joins that row:
+    ///
+    /// ```text
+    /// {{ $x := (print
+    ///     "first"
+    /// ) }}
+    /// ```
+    ClosingLine { flat: &'static str },
     /// Attempt to render the enclosed document on the current line. The
     /// renderer selects flat or broken mode using its bounded `fits` probe.
     ///
@@ -42,16 +56,13 @@ pub(super) enum Doc {
     ///
     /// when it does not.
     Group(Box<Doc>),
-    /// A group whose selected mode can be referenced by conditional documents.
-    NamedGroup(GroupId, Box<Doc>),
-    /// Select a document according to a named group's mode.
-    IfBreak {
-        group_id: GroupId,
-        broken: Box<Doc>,
-        flat: Box<Doc>,
+    /// Render `head` as a group followed by `tail`, indenting `tail` only when
+    /// `head` breaks.
+    Hang {
+        head: Box<Doc>,
+        indent: Indent,
+        tail: Box<Doc>,
     },
-    /// Apply indentation only when a named group selected broken mode.
-    IndentIfBreak(GroupId, Indent, Box<Doc>),
     /// Add configured indentation to the indentation applied after line breaks in the enclosed
     /// document. It has no effect while the document remains flat. For
     /// example, indenting `SoftLine + Text("world")` by two under `hello`
@@ -121,9 +132,20 @@ pub(super) fn hard_line() -> Doc {
     Doc::Line
 }
 
-/// A conditional line break that becomes a space when its group fits.
+/// A line break that becomes a space when its group fits.
 pub(super) fn soft_line() -> Doc {
-    Doc::SoftLine
+    Doc::SoftLine { flat: " " }
+}
+
+/// A line break that disappears when its group fits.
+pub(super) fn soft_break() -> Doc {
+    Doc::SoftLine { flat: "" }
+}
+
+/// A line break before a closing delimiter that becomes `flat` when its group
+/// fits or the current row already starts with a closing parenthesis.
+pub(super) fn closing_line(flat: &'static str) -> Doc {
+    Doc::ClosingLine { flat }
 }
 
 /// Attempt to render `doc` on one line before breaking it.
@@ -131,42 +153,17 @@ pub(super) fn group(doc: Doc) -> Doc {
     Doc::Group(Box::new(doc))
 }
 
-/// Attempt to render a named group on one line before breaking it.
-pub(super) fn named_group(id: GroupId, doc: Doc) -> Doc {
-    Doc::NamedGroup(id, Box::new(doc))
-}
-
-/// Select `broken` or `flat` based on the selected mode of `group_id`.
-pub(super) fn if_break(group_id: GroupId, broken: Doc, flat: Doc) -> Doc {
-    Doc::IfBreak {
-        group_id,
-        broken: Box::new(broken),
-        flat: Box::new(flat),
+/// Render `head` as a group followed by `tail`, applying `indent` to `tail`
+/// only when `head` breaks.
+pub(super) fn hang(head: Doc, indent: Indent, tail: Doc) -> Doc {
+    Doc::Hang {
+        head: Box::new(head),
+        indent,
+        tail: Box::new(tail),
     }
-}
-
-/// Add an unconditional line break only when `group_id` breaks.
-pub(super) fn line_if_break(group_id: GroupId) -> Doc {
-    if_break(group_id, hard_line(), empty())
-}
-
-/// Apply `indent` only when `group_id` breaks.
-pub(super) fn indent_if_break(group_id: GroupId, indent: Indent, doc: Doc) -> Doc {
-    Doc::IndentIfBreak(group_id, indent, Box::new(doc))
 }
 
 /// Apply `indent` after line breaks inside `doc`.
 pub(super) fn indent(indent: Indent, doc: Doc) -> Doc {
     Doc::Indent(indent, Box::new(doc))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::{concat, group, render, soft_line, text};
-
-    #[test]
-    fn helpers_compose_document_fragments() {
-        let doc = group(concat([text("hello"), soft_line(), text("world")]));
-        assert_eq!(render(doc, 11), "hello world");
-    }
 }

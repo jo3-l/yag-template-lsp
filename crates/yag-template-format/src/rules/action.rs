@@ -7,13 +7,12 @@ use yag_template_syntax::ast::{
 
 use crate::lower::Formatter;
 use crate::pretty::{Doc, concat, empty, join, space, text, try_concat};
-use crate::rules::delimited::DelimitedInner;
 
 impl Formatter<'_> {
     /// Format an action atomically. A rule that cannot construct a complete
     /// document leaves the original typed action untouched.
-    pub(super) fn action(&mut self, action: Action) -> Doc {
-        let mut try_format = || -> Option<Doc> {
+    pub(super) fn action(&self, action: Action) -> Doc {
+        let try_format = || -> Option<Doc> {
             match &action {
                 Action::Comment(action) => Some(text(action.syntax().text().to_owned())),
                 Action::TemplateDefinition(action) => self.template_definition(action),
@@ -41,16 +40,16 @@ impl Formatter<'_> {
         try_format().unwrap_or_else(|| text(action.syntax().text().to_owned()))
     }
 
-    fn template_definition(&mut self, tmpldef: &TemplateDefinition) -> Option<Doc> {
+    fn template_definition(&self, tmpldef: &TemplateDefinition) -> Option<Doc> {
         let allow_compact = allows_compact(tmpldef);
 
         let clause = tmpldef.clause()?;
         let formatted_clause = self.delimited(
             clause.delims()?,
-            DelimitedInner::new(concat([
+            concat([
                 text("define "),
                 text(clause.template_name()?.syntax().text().to_string()),
-            ])),
+            ]),
         );
         Some(
             concat([
@@ -62,7 +61,7 @@ impl Formatter<'_> {
         )
     }
 
-    fn template_block(&mut self, tmplblock: &TemplateBlock) -> Option<Doc> {
+    fn template_block(&self, tmplblock: &TemplateBlock) -> Option<Doc> {
         let allow_compact = allows_compact(tmplblock);
         let clause = tmplblock.clause()?;
         Some(
@@ -80,7 +79,7 @@ impl Formatter<'_> {
         )
     }
 
-    fn if_action(&mut self, if_: &IfAction) -> Option<Doc> {
+    fn if_action(&self, if_: &IfAction) -> Option<Doc> {
         let allow_compact = allows_compact(if_);
         let clause = if_.clause()?;
         Some(
@@ -94,7 +93,7 @@ impl Formatter<'_> {
         )
     }
 
-    fn with_action(&mut self, with: &WithAction) -> Option<Doc> {
+    fn with_action(&self, with: &WithAction) -> Option<Doc> {
         let allow_compact = allows_compact(with);
         let clause = with.clause()?;
         Some(
@@ -108,7 +107,7 @@ impl Formatter<'_> {
         )
     }
 
-    fn else_branches(&mut self, branches: impl Iterator<Item = ElseBranch>, allow_compact: bool) -> Option<Doc> {
+    fn else_branches(&self, branches: impl Iterator<Item = ElseBranch>, allow_compact: bool) -> Option<Doc> {
         try_concat(branches.map(|branch| {
             let clause = branch.clause()?;
             Some(concat([
@@ -118,14 +117,14 @@ impl Formatter<'_> {
         }))
     }
 
-    fn else_clause(&mut self, end: &ElseClause) -> Option<Doc> {
+    fn else_clause(&self, end: &ElseClause) -> Option<Doc> {
         match end.condition() {
             Some(condition) => self.kw_then_expr(end.delims()?, "else if", condition),
             None => self.kw(end.delims()?, "else"),
         }
     }
 
-    fn range_action(&mut self, range: &RangeLoop) -> Option<Doc> {
+    fn range_action(&self, range: &RangeLoop) -> Option<Doc> {
         let allow_compact = allows_compact(range);
         let clause = range.clause()?;
         let else_branch = if let Some(branch) = range.else_branch() {
@@ -145,7 +144,7 @@ impl Formatter<'_> {
         )
     }
 
-    fn range_clause(&mut self, range_clause: &RangeClause) -> Option<Doc> {
+    fn range_clause(&self, range_clause: &RangeClause) -> Option<Doc> {
         let mut variables = range_clause.iteration_vars().peekable();
         let binding = if variables.peek().is_some() {
             let assignment = if range_clause.declares_vars() {
@@ -164,13 +163,10 @@ impl Formatter<'_> {
             empty()
         };
         let expr = self.prefixed_expr(range_clause.expr()?)?;
-        Some(self.delimited(
-            range_clause.delims()?,
-            expr.with_prefix(concat([text("range"), binding])),
-        ))
+        Some(self.delimited(range_clause.delims()?, concat([text("range"), binding, expr])))
     }
 
-    fn while_action(&mut self, while_: &WhileLoop) -> Option<Doc> {
+    fn while_action(&self, while_: &WhileLoop) -> Option<Doc> {
         let allow_compact = allows_compact(while_);
         let clause = while_.clause()?;
         let else_branch = if let Some(branch) = while_.else_branch() {
@@ -190,7 +186,7 @@ impl Formatter<'_> {
         )
     }
 
-    fn try_catch_action(&mut self, tc: &TryCatchAction) -> Option<Doc> {
+    fn try_catch_action(&self, tc: &TryCatchAction) -> Option<Doc> {
         let allow_compact = allows_compact(tc);
         Some(
             concat([
@@ -204,12 +200,12 @@ impl Formatter<'_> {
         )
     }
 
-    fn end_clause(&mut self, end: &EndClause) -> Option<Doc> {
+    fn end_clause(&self, end: &EndClause) -> Option<Doc> {
         self.kw(end.delims()?, "end")
     }
 
     fn template_or_block_clause(
-        &mut self,
+        &self,
         delims: (LeftDelim, RightDelim),
         keyword: &str,
         template_name: String,
@@ -217,19 +213,19 @@ impl Formatter<'_> {
     ) -> Option<Doc> {
         let prefix = concat([text(keyword), space(), text(template_name)]);
         let inner = match context_data {
-            Some(context_data) => self.prefixed_expr(context_data)?.with_prefix(prefix),
-            None => DelimitedInner::new(prefix),
+            Some(context_data) => concat([prefix, self.prefixed_expr(context_data)?]),
+            None => prefix,
         };
         Some(self.delimited(delims, inner))
     }
 
-    fn kw(&mut self, delims: (LeftDelim, RightDelim), kw: &str) -> Option<Doc> {
-        Some(self.delimited(delims, DelimitedInner::new(text(kw))))
+    fn kw(&self, delims: (LeftDelim, RightDelim), kw: &str) -> Option<Doc> {
+        Some(self.delimited(delims, text(kw)))
     }
 
-    fn kw_then_expr(&mut self, delims: (LeftDelim, RightDelim), kw: &str, expr: Expr) -> Option<Doc> {
-        let expr = self.prefixed_expr(expr)?.with_prefix(text(kw));
-        Some(self.delimited(delims, expr))
+    fn kw_then_expr(&self, delims: (LeftDelim, RightDelim), kw: &str, expr: Expr) -> Option<Doc> {
+        let expr = self.prefixed_expr(expr)?;
+        Some(self.delimited(delims, concat([text(kw), expr])))
     }
 }
 

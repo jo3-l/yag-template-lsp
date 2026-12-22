@@ -9,174 +9,124 @@ enum Mode {
     Break,
 }
 
-#[derive(Debug, Clone)]
-struct Command {
-    indent: String,
-    mode: Mode,
-    doc: Doc,
-}
-
-impl Command {
-    fn new(indent: impl Into<String>, mode: Mode, doc: Doc) -> Self {
-        Self {
-            indent: indent.into(),
-            mode,
-            doc,
+/// Render a document at `width`, breaking each group that does not fit on the
+/// rest of its line.
+pub(crate) fn render(doc: &Doc, width: usize) -> String {
+    // Unlike the standard algorithm, this ignores whatever follows the group on
+    // its line. Otherwise, long prose after a short action would break the action.
+    let group_mode = |doc: &Doc, output: &Output| {
+        if fits(doc, width.saturating_sub(output.column)) {
+            Mode::Flat
+        } else {
+            Mode::Break
         }
-    }
-}
+    };
 
-/// Render a document at `width`, probing a group in flat mode only while its
-/// contents fit on the current line.
-pub(crate) fn render(doc: Doc, width: usize) -> String {
-    let mut out = String::new();
-    let mut column = 0;
-    let mut pending_indent = None;
-    let mut commands = vec![Command::new("", Mode::Break, doc)];
-    let mut group_modes = Vec::<Option<Mode>>::new();
-
-    while let Some(Command { indent, mode, doc }) = commands.pop() {
+    let mut output = Output::default();
+    let mut pending = vec![(String::new(), Mode::Break, doc)];
+    while let Some((indent, mode, doc)) = pending.pop() {
         match doc {
-            Doc::Text(text) => {
-                append_pending_indent(&mut out, &mut column, &mut pending_indent);
-                append_text(&mut out, &mut column, &text);
+            Doc::Text(text) => output.push_text(text),
+            Doc::Concat(parts) => pending.extend(parts.iter().rev().map(|part| (indent.clone(), mode, part))),
+            Doc::Line => output.push_line(indent),
+            Doc::SoftLine { flat } if mode == Mode::Flat => output.push_text(flat),
+            Doc::SoftLine { .. } => output.push_line(indent),
+            Doc::ClosingLine { flat } if mode == Mode::Flat || output.row_starts_with_closing_paren() => {
+                output.push_text(flat);
             }
-            Doc::Concat(parts) => push_parts(&mut commands, &indent, mode, parts),
-            Doc::Line => append_line(&mut out, &mut column, &mut pending_indent, indent),
-            Doc::SoftLine if mode == Mode::Flat => {
-                append_pending_indent(&mut out, &mut column, &mut pending_indent);
-                out.push(' ');
-                column += 1;
-            }
-            Doc::SoftLine => append_line(&mut out, &mut column, &mut pending_indent, indent),
-            Doc::Indent(extra, doc) => commands.push(Command::new(indented(&indent, extra), mode, *doc)),
-            Doc::Group(doc) => {
-                // A group's decision belongs to that group. Looking through
-                // later sibling documents makes short nested calls wrap only
-                // because an unrelated action shares their source line.
-                let probe = vec![Command::new(&indent, Mode::Flat, (*doc).clone())];
-                let mode = if fits(width.saturating_sub(column), probe, &group_modes) {
-                    Mode::Flat
-                } else {
-                    Mode::Break
+            Doc::ClosingLine { .. } => output.push_line(indent),
+            Doc::Group(doc) => pending.push((indent, group_mode(doc, &output), doc)),
+            Doc::Hang {
+                head,
+                indent: extra,
+                tail,
+            } => {
+                let head_mode = group_mode(head, &output);
+                let tail_indent = match head_mode {
+                    Mode::Flat => indent.clone(),
+                    Mode::Break => indented(&indent, *extra),
                 };
-                commands.push(Command::new(indent, mode, *doc));
+                pending.push((tail_indent, Mode::Break, tail));
+                pending.push((indent, head_mode, head));
             }
-            Doc::NamedGroup(group_id, doc) => {
-                let probe = vec![Command::new(&indent, Mode::Flat, (*doc).clone())];
-                let selected = if fits(width.saturating_sub(column), probe, &group_modes) {
-                    Mode::Flat
-                } else {
-                    Mode::Break
-                };
-                if group_modes.len() <= group_id.0 {
-                    group_modes.resize(group_id.0 + 1, None);
-                }
-                group_modes[group_id.0] = Some(selected);
-                commands.push(Command::new(indent, selected, *doc));
-            }
-            Doc::IfBreak { group_id, broken, flat } => {
-                let selected = resolved_mode(&group_modes, group_id);
-                commands.push(Command::new(
-                    indent,
-                    mode,
-                    if selected == Mode::Break { *broken } else { *flat },
-                ));
-            }
-            Doc::IndentIfBreak(group_id, extra, doc) => {
-                let indent = if resolved_mode(&group_modes, group_id) == Mode::Break {
-                    indented(&indent, extra)
-                } else {
-                    indent
-                };
-                commands.push(Command::new(indent, mode, *doc));
-            }
+            Doc::Indent(extra, doc) => pending.push((indented(&indent, *extra), mode, doc)),
         }
     }
-    out
+    output.text
 }
 
-fn resolved_mode(group_modes: &[Option<Mode>], group_id: super::GroupId) -> Mode {
-    group_modes
-        .get(group_id.0)
-        .copied()
-        .flatten()
-        .unwrap_or_else(|| panic!("unresolved named group {}", group_id.0))
+/// Rendered text and the position within its current row.
+#[derive(Default)]
+struct Output {
+    text: String,
+    column: usize,
+    /// Indentation of the current row, written only once the row has content.
+    pending_indent: String,
 }
 
-fn push_parts(commands: &mut Vec<Command>, indent: &str, mode: Mode, parts: Vec<Doc>) {
-    commands.extend(parts.into_iter().rev().map(|part| Command::new(indent, mode, part)));
-}
-
-fn append_text(out: &mut String, column: &mut usize, text: &str) {
-    out.push_str(text);
-    *column = text
-        .rsplit_once('\n')
-        .map_or(*column + text.chars().count(), |(_, tail)| tail.chars().count());
-}
-
-fn append_pending_indent(out: &mut String, column: &mut usize, pending_indent: &mut Option<String>) {
-    if let Some(indent) = pending_indent.take() {
-        out.push_str(&indent);
-        *column = indent.chars().count();
+impl Output {
+    fn push_text(&mut self, text: &str) {
+        if text.is_empty() {
+            return;
+        }
+        self.text.push_str(&std::mem::take(&mut self.pending_indent));
+        self.text.push_str(text);
+        self.column = match text.rsplit_once('\n') {
+            Some((_, last_row)) => last_row.chars().count(),
+            None => self.column + text.chars().count(),
+        };
     }
-}
 
-fn append_line(out: &mut String, column: &mut usize, pending_indent: &mut Option<String>, indent: String) {
-    out.push('\n');
-    *column = indent.chars().count();
-    *pending_indent = Some(indent);
+    fn push_line(&mut self, indent: String) {
+        self.text.push('\n');
+        self.column = indent.chars().count();
+        self.pending_indent = indent;
+    }
+
+    fn row_starts_with_closing_paren(&self) -> bool {
+        let row = self.text.rsplit('\n').next().unwrap_or_default();
+        row.trim_start().starts_with(')')
+    }
 }
 
 fn indented(existing: &str, extra: Indent) -> String {
-    let mut indent = existing.to_owned();
     match extra {
-        Indent::Tabs => indent.push('\t'),
-        Indent::Spaces(count) => indent.push_str(&" ".repeat(usize::from(count))),
+        Indent::Tabs => format!("{existing}\t"),
+        Indent::Spaces(count) => existing.to_owned() + &" ".repeat(usize::from(count)),
     }
-    indent
 }
 
-/// Bounded flat-mode probe. A hard or broken line always fits because the
-/// next output segment starts at a fresh line.
-fn fits(width: usize, mut commands: Vec<Command>, group_modes: &[Option<Mode>]) -> bool {
-    let mut remaining = width as isize;
-    while remaining >= 0 {
-        let Some(Command { indent, mode, doc }) = commands.pop() else {
-            return true;
-        };
-        match doc {
-            Doc::Text(text) => {
-                if text.contains('\n') {
-                    return true;
-                }
-                remaining -= text.chars().count() as isize;
-            }
-            Doc::Concat(parts) => push_parts(&mut commands, &indent, mode, parts),
+/// Whether `doc`, rendered flat, fits in `width` columns. Only the content
+/// before its first unconditional newline counts, since the rest starts on a
+/// fresh row.
+fn fits(doc: &Doc, width: usize) -> bool {
+    let mut remaining = width;
+    let mut pending = vec![doc];
+    while let Some(doc) = pending.pop() {
+        let flat_text = match doc {
             Doc::Line => return true,
-            Doc::SoftLine if mode == Mode::Flat => remaining -= 1,
-            Doc::SoftLine => return true,
-            Doc::Indent(extra, doc) => commands.push(Command::new(indented(&indent, extra), mode, *doc)),
-            Doc::Group(doc) | Doc::NamedGroup(_, doc) => commands.push(Command::new(indent, Mode::Flat, *doc)),
-            Doc::IfBreak { group_id, broken, flat } => {
-                let branch = if group_modes.get(group_id.0).copied().flatten() == Some(Mode::Break) {
-                    *broken
-                } else {
-                    *flat
-                };
-                commands.push(Command::new(indent, mode, branch));
+            Doc::Text(text) if text.contains('\n') => return true,
+            Doc::Text(text) => text.as_str(),
+            Doc::SoftLine { flat } | Doc::ClosingLine { flat } => flat,
+            Doc::Concat(parts) => {
+                pending.extend(parts.iter().rev());
+                continue;
             }
-            Doc::IndentIfBreak(group_id, extra, doc) => {
-                let indent = if group_modes.get(group_id.0).copied().flatten() == Some(Mode::Break) {
-                    indented(&indent, extra)
-                } else {
-                    indent
-                };
-                commands.push(Command::new(indent, mode, *doc));
+            Doc::Hang { head, tail, .. } => {
+                pending.extend([&**tail, &**head]);
+                continue;
             }
-        }
+            Doc::Group(doc) | Doc::Indent(_, doc) => {
+                pending.push(doc);
+                continue;
+            }
+        };
+        let Some(rest) = remaining.checked_sub(flat_text.chars().count()) else {
+            return false;
+        };
+        remaining = rest;
     }
-    false
+    true
 }
 
 #[cfg(test)]
@@ -184,15 +134,14 @@ mod tests {
     use super::render;
     use crate::Indent;
     use crate::pretty::{
-        GroupId, concat, empty, group, hard_line, if_break, indent, indent_if_break, join, named_group, soft_line,
-        text, try_concat,
+        closing_line, concat, group, hang, hard_line, indent, join, soft_break, soft_line, text, try_concat,
     };
 
     #[test]
     fn width_boundaries_choose_flat_or_broken_groups() {
         let doc = group(concat([text("hello"), soft_line(), text("world")]));
-        assert_eq!(render(doc.clone(), 11), "hello world");
-        assert_eq!(render(doc, 10), "hello\nworld");
+        assert_eq!(render(&doc, 11), "hello world");
+        assert_eq!(render(&doc, 10), "hello\nworld");
     }
 
     #[test]
@@ -201,19 +150,19 @@ mod tests {
             text("hello"),
             indent(Indent::Spaces(2), concat([soft_line(), text("world")])),
         ]));
-        assert_eq!(render(doc, 10), "hello\n  world");
+        assert_eq!(render(&doc, 10), "hello\n  world");
     }
 
     #[test]
     fn hard_lines_always_break() {
         let doc = group(concat([text("left"), hard_line(), text("right")]));
-        assert_eq!(render(doc, 100), "left\nright");
+        assert_eq!(render(&doc, 100), "left\nright");
     }
 
     #[test]
     fn text_with_embedded_newlines_is_rendered_exactly() {
         let literal = "line one\n  original indentation\nline three";
-        assert_eq!(render(text(literal), 1), literal);
+        assert_eq!(render(&text(literal), 1), literal);
     }
 
     #[test]
@@ -222,7 +171,7 @@ mod tests {
             text("header"),
             indent(Indent::Tabs, concat([hard_line(), text("body")])),
         ]);
-        assert_eq!(render(doc, 100), "header\n\tbody");
+        assert_eq!(render(&doc, 100), "header\n\tbody");
     }
 
     #[test]
@@ -234,72 +183,56 @@ mod tests {
                 concat([hard_line(), text("body"), hard_line(), hard_line(), text("tail")]),
             ),
         ]);
-        assert_eq!(render(doc, 100), "header\n\tbody\n\n\ttail");
+        assert_eq!(render(&doc, 100), "header\n\tbody\n\n\ttail");
     }
 
     #[test]
-    fn named_group_selects_conditional_branch() {
-        let id = GroupId(0);
-        let doc = named_group(
-            id,
-            concat([
-                text("left"),
-                soft_line(),
-                text("right"),
-                if_break(id, text("!"), empty()),
-            ]),
+    fn hang_indents_the_tail_only_when_the_head_breaks() {
+        let doc = hang(
+            concat([text("long"), soft_line(), text("text")]),
+            Indent::Spaces(2),
+            concat([hard_line(), text("tail")]),
         );
-        assert_eq!(render(doc.clone(), 10), "left right");
-        assert_eq!(render(doc, 9), "left\nright!");
+        assert_eq!(render(&doc, 20), "long text\ntail");
+        assert_eq!(render(&doc, 7), "long\ntext\n  tail");
     }
 
     #[test]
-    fn conditional_can_reference_an_earlier_sibling_group() {
-        let id = GroupId(0);
-        let doc = concat([
-            named_group(id, concat([text("long"), soft_line(), text("text")])),
-            if_break(id, text(" broken"), text(" flat")),
-        ]);
-        assert_eq!(render(doc.clone(), 20), "long text flat");
-        assert_eq!(render(doc, 7), "long\ntext broken");
-    }
-
-    #[test]
-    fn conditional_indentation_follows_named_group() {
-        let id = GroupId(0);
-        let doc = concat([
-            named_group(id, concat([text("long"), soft_line(), text("text")])),
-            indent_if_break(id, Indent::Spaces(2), concat([hard_line(), text("tail")])),
-        ]);
-        assert_eq!(render(doc.clone(), 20), "long text\ntail");
-        assert_eq!(render(doc, 7), "long\ntext\n  tail");
-    }
-
-    #[test]
-    fn nested_named_groups_choose_independently() {
-        let outer = GroupId(0);
-        let inner = GroupId(1);
-        let doc = named_group(
-            outer,
-            concat([
-                text("outer"),
-                soft_line(),
-                named_group(inner, concat([text("a"), soft_line(), text("b")])),
-                if_break(inner, text("!"), empty()),
-            ]),
+    fn hang_breaks_the_tail_independently_of_the_head() {
+        let doc = hang(
+            concat([text("a"), soft_line(), text("b")]),
+            Indent::Spaces(2),
+            group(concat([soft_line(), text("long"), soft_line(), text("tail")])),
         );
-        assert_eq!(render(doc, 8), "outer\na b");
+        assert_eq!(render(&doc, 13), "a b long tail");
+        assert_eq!(render(&doc, 12), "a b\nlong\ntail");
+    }
+
+    #[test]
+    fn closing_line_shares_a_row_that_starts_with_a_closing_parenthesis() {
+        let action = |content| group(concat([text("{{ "), content, closing_line(" "), text("}}")]));
+        let call = |name: &str| {
+            concat([
+                text(name),
+                indent(Indent::Spaces(2), concat([soft_line(), text("arg")])),
+            ])
+        };
+        let parenthesized = group(concat([text("("), call("print"), soft_break(), text(")")]));
+
+        assert_eq!(render(&action(call("print")), 15), "{{ print arg }}");
+        assert_eq!(render(&action(call("print")), 14), "{{ print\n  arg\n}}");
+        assert_eq!(render(&action(parenthesized), 12), "{{ (print\n  arg\n) }}");
     }
 
     #[test]
     fn helpers_compose_text_and_optional_fragments() {
-        assert_eq!(render(concat([text("range "), text("$items")]), 100), "range $items");
+        assert_eq!(render(&concat([text("range "), text("$items")]), 100), "range $items");
         assert_eq!(
-            render(join(text(", "), [text("$first"), text("$second")]), 100),
+            render(&join(text(", "), [text("$first"), text("$second")]), 100),
             "$first, $second"
         );
         assert_eq!(
-            render(try_concat([Some(text("left")), Some(text("right"))]).unwrap(), 100),
+            render(&try_concat([Some(text("left")), Some(text("right"))]).unwrap(), 100),
             "leftright"
         );
         assert!(try_concat([Some(text("left")), None]).is_none());

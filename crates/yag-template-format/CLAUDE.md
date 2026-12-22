@@ -27,10 +27,11 @@ actions. Keep formatting deterministic and idempotent.
   `expr/` owns expression lowering, and `delimited.rs` owns action delimiters
   and their closing-row behavior. Expose narrow helpers instead of making one
   rule coordinate another rule's internals.
-- Use the document model (`Text`, `Concat`, `Line`, `SoftLine`, `Group`, and
-  `Indent`) for width-sensitive expression layout. `SoftLine` is a space when
-  flat and a newline when broken. Build documents during lowering; only
-  `pretty::render` should decide the final line breaks.
+- Use the document model in `pretty/mod.rs` for width-sensitive expression
+  layout. Build documents during lowering; only `pretty::render` should decide
+  the final line breaks.
+- Rules do not track whether an action's content ends in a closing row.
+  `ClosingLine` decides that while rendering, from the row it lands on.
 - Classify logical lines as flexible, protected-textual, or literal.
   Protected-textual lines preserve same-line text/action adjacency and force
   their actions flat. Only simple display expressions (variable/context access,

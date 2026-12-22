@@ -37,7 +37,7 @@
 //! ```text
 //! {{ sendMessage nil (cembed
 //!     "title" "..."
-//!     "decription" "..."
+//!     "description" "..."
 //! ) }}
 //! ```
 
@@ -45,8 +45,7 @@ use yag_template_envdefs::EnvDefs;
 use yag_template_syntax::ast::{Expr, ExprCall, FuncCall};
 
 use crate::lower::Formatter;
-use crate::pretty::{Doc, concat, group, indent_if_break, line_if_break, named_group, soft_line, space, text};
-use crate::rules::delimited::DelimitedInner;
+use crate::pretty::{Doc, concat, group, hang, soft_break, soft_line, space, text};
 
 #[derive(Debug, Clone, Copy, Eq, PartialEq)]
 enum CallLayout {
@@ -84,19 +83,19 @@ fn classify_call(envdefs: &EnvDefs, name: &str, actual_count: usize) -> CallLayo
 }
 
 impl Formatter<'_> {
-    pub(super) fn func_call(&mut self, expr: FuncCall) -> Option<DelimitedInner> {
+    pub(super) fn func_call(&self, expr: FuncCall) -> Option<Doc> {
         let name = expr.func_name()?;
         let args = expr.args().collect::<Vec<_>>();
         let layout = classify_call(self.envdefs, name.get(), args.len());
         self.call(text(name.get()), args, layout)
     }
 
-    pub(super) fn expr_call(&mut self, expr: ExprCall) -> Option<DelimitedInner> {
-        let callee = self.expr(expr.callee()?)?.into_doc();
+    pub(super) fn expr_call(&self, expr: ExprCall) -> Option<Doc> {
+        let callee = self.expr(expr.callee()?)?;
         self.call(callee, expr.args().collect(), CallLayout::Default)
     }
 
-    fn call(&mut self, callee: Doc, args: Vec<Expr>, layout: CallLayout) -> Option<DelimitedInner> {
+    fn call(&self, callee: Doc, args: Vec<Expr>, layout: CallLayout) -> Option<Doc> {
         if layout == CallLayout::Default
             && let Some(trailing_call_format) = self.try_trailing_call_format(callee.clone(), &args)
         {
@@ -104,12 +103,10 @@ impl Formatter<'_> {
         }
 
         let args = args.into_iter().map(|arg| self.expr(arg)).collect::<Option<Vec<_>>>()?;
-        let trailing_closing_group = args.last().and_then(|arg| arg.trailing_closing_group);
         if args.is_empty() {
-            return Some(DelimitedInner::new(callee));
+            return Some(callee);
         }
-        let args = args.into_iter().map(DelimitedInner::into_doc).collect::<Vec<_>>();
-        let doc = match layout {
+        Some(match layout {
             CallLayout::Default => group(self.callee_with_args(callee, args)),
             CallLayout::Variadic { fixed_count, row_style } => {
                 let (fixed, variadic) = args.split_at(fixed_count);
@@ -117,10 +114,6 @@ impl Formatter<'_> {
                 let tail = self.variadic_tail(variadic, row_style);
                 group(concat([prefix, self.indent_if_broken(tail)]))
             }
-        };
-        Some(DelimitedInner {
-            doc,
-            trailing_closing_group,
         })
     }
 
@@ -128,7 +121,7 @@ impl Formatter<'_> {
     ///
     /// For `outer "x" (inner "y" "z")`, the first group ends after
     /// `outer "x" (inner`; the inner arguments and `)` form the second group.
-    fn try_trailing_call_format(&mut self, outer_callee: Doc, args: &[Expr]) -> Option<DelimitedInner> {
+    fn try_trailing_call_format(&self, outer_callee: Doc, args: &[Expr]) -> Option<Doc> {
         // Match only an exact final `(function args...)` argument.
         let (Expr::Parenthesized(parenthesized), preceding) = args.split_last()? else {
             return None;
@@ -147,42 +140,21 @@ impl Formatter<'_> {
         let preceding = preceding
             .iter()
             .cloned()
-            .map(|arg| self.expr(arg).map(DelimitedInner::into_doc))
+            .map(|arg| self.expr(arg))
             .collect::<Option<Vec<_>>>()?;
         let inner_args = inner_args
             .into_iter()
-            .map(|arg| self.expr(arg).map(DelimitedInner::into_doc))
+            .map(|arg| self.expr(arg))
             .collect::<Option<Vec<_>>>()?;
         let inner_tail = match inner_layout {
             CallLayout::Default => concat(inner_args.into_iter().flat_map(|arg| [soft_line(), arg])),
             CallLayout::Variadic { row_style, .. } => self.variadic_tail(&inner_args, row_style),
         };
 
-        // The prefix and inner tail decide independently. If the prefix breaks,
-        // the tail gains one structural indentation level.
-        let prefix_id = self.new_group_id();
-        let closing_id = self.new_group_id();
-        let prefix = named_group(
-            prefix_id,
-            self.callee_with_args(
-                outer_callee,
-                preceding
-                    .into_iter()
-                    .chain([concat([text("("), text(inner_name.get())])]),
-            ),
-        );
-        let closing = named_group(
-            closing_id,
-            concat([self.indent_if_broken(inner_tail), line_if_break(closing_id), text(")")]),
-        );
-
-        Some(DelimitedInner {
-            doc: concat([
-                prefix,
-                indent_if_break(prefix_id, self.options.continuation_indent, closing),
-            ]),
-            trailing_closing_group: Some(closing_id),
-        })
+        let inner_head = concat([text("("), text(inner_name.get())]);
+        let head = self.callee_with_args(outer_callee, preceding.into_iter().chain([inner_head]));
+        let tail = group(concat([self.indent_if_broken(inner_tail), soft_break(), text(")")]));
+        Some(hang(head, self.options.continuation_indent, tail))
     }
 
     fn callee_with_args(&self, callee: Doc, args: impl IntoIterator<Item = Doc>) -> Doc {
