@@ -1,0 +1,38 @@
+{{/* A comment that ends a line stays beside the action before it. */}}
+{{ $x := 1 }} {{/* spaced */}}
+{{ $x := 1 }} {{/* touching */}}
+{{ $x := 1 }} {{- /* trimmed */ -}}
+{{ $x := 1 }} {{/* first */}} {{/* second */}}
+{{ $x := 1 }} {{/* first row
+second row */}}
+
+{{/* It stays beside a clause too. */}}
+{{ if .A }} {{/* if */}}
+	{{ $x := 1 }} {{/* body */}}
+{{ else }} {{/* else */}}
+	{{ $x := 2 }}
+{{ end }} {{/* end */}}
+{{ if .A }} {{ $x := 1 }} {{ end }} {{/* one-line block */}}
+
+{{/* The end of a body also ends the line. */}}
+{{ if .A }}
+	{{ $x := 1 }} {{/* body */}}
+{{ end }}
+
+{{/* A comment before another action on its line gets its own row. */}}
+{{ $x := 1 }}
+{{/* between */}}
+{{ $y := 2 }}
+{{/* before */}}
+{{ $x := 1 }}
+{{ if .A }}
+	{{/* before */}}
+	{{ $x := 1 }}
+{{ end }}
+
+{{/* A comment on its own row stays there. */}}
+{{ $x := 1 }}
+{{/* own row */}}
+
+{{/* A comment does not count toward the width of the action before it. */}}
+{{ $message := print "This action fits on one row." }} {{/* This comment runs past the maximum width of the row. */}}
