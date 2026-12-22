@@ -63,7 +63,7 @@ pub(super) enum Doc {
         indent: Indent,
         tail: Box<Doc>,
     },
-    /// Add configured indentation to the indentation applied after line breaks in the enclosed
+    /// Add configured indentation to the rows that start with text from the enclosed
     /// document. It has no effect while the document remains flat. For
     /// example, indenting `SoftLine + Text("world")` by two under `hello`
     /// produces:
@@ -153,7 +153,7 @@ pub(super) fn hang(head: Doc, indent: Indent, tail: Doc) -> Doc {
     }
 }
 
-/// Apply `indent` after line breaks inside `doc`.
+/// Apply `indent` to the rows that start with text from `doc`.
 pub(super) fn indent(indent: Indent, doc: Doc) -> Doc {
     Doc::Indent(indent, Box::new(doc))
 }

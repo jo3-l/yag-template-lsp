@@ -14,34 +14,41 @@ enum Mode {
 pub(crate) fn render(doc: &Doc, width: usize) -> String {
     // Unlike the standard algorithm, this ignores whatever follows the group on
     // its line. Otherwise, long prose after a short action would break the action.
-    let group_mode = |doc: &Doc, output: &Output| {
-        if fits(doc, width.saturating_sub(output.column)) {
+    let group_mode = |doc: &Doc, output: &Output, indent: &str| {
+        if fits(doc, width.saturating_sub(output.column(indent))) {
             Mode::Flat
         } else {
             Mode::Break
         }
     };
 
-    let mut output = Output::default();
+    let mut output = Output {
+        text: String::new(),
+        column: 0,
+        row_is_empty: true,
+    };
     let mut pending = vec![(String::new(), Mode::Break, doc)];
     while let Some((indent, mode, doc)) = pending.pop() {
         match doc {
-            Doc::Text(text) => output.push_text(text),
+            Doc::Text(text) => output.push_text(text, &indent),
             Doc::Concat(parts) => pending.extend(parts.iter().rev().map(|part| (indent.clone(), mode, part))),
-            Doc::Line => output.push_line(indent),
-            Doc::SoftLine { flat } if mode == Mode::Flat => output.push_text(flat),
-            Doc::SoftLine { .. } => output.push_line(indent),
+            Doc::Line => output.push_line(),
+            Doc::SoftLine { flat } if mode == Mode::Flat => output.push_text(flat, &indent),
+            Doc::SoftLine { .. } => output.push_line(),
             Doc::ClosingLine { flat } if mode == Mode::Flat || output.row_starts_with_closing_paren() => {
-                output.push_text(flat);
+                output.push_text(flat, &indent);
             }
-            Doc::ClosingLine { .. } => output.push_line(indent),
-            Doc::Group(doc) => pending.push((indent, group_mode(doc, &output), doc)),
+            Doc::ClosingLine { .. } => output.push_line(),
+            Doc::Group(doc) => {
+                let mode = group_mode(doc, &output, &indent);
+                pending.push((indent, mode, doc));
+            }
             Doc::Hang {
                 head,
                 indent: extra,
                 tail,
             } => {
-                let head_mode = group_mode(head, &output);
+                let head_mode = group_mode(head, &output, &indent);
                 let tail_indent = match head_mode {
                     Mode::Flat => indent.clone(),
                     Mode::Break => indented(&indent, *extra),
@@ -56,31 +63,42 @@ pub(crate) fn render(doc: &Doc, width: usize) -> String {
 }
 
 /// Rendered text and the position within its current row.
-#[derive(Default)]
 struct Output {
     text: String,
     column: usize,
-    /// Indentation of the current row, written only once the row has content.
-    pending_indent: String,
+    row_is_empty: bool,
 }
 
 impl Output {
-    fn push_text(&mut self, text: &str) {
+    /// Append `text`, first writing `indent` if it starts a row.
+    fn push_text(&mut self, text: &str, indent: &str) {
         if text.is_empty() {
             return;
         }
-        self.text.push_str(&std::mem::take(&mut self.pending_indent));
+        let column = self.column(indent);
+        if self.row_is_empty {
+            self.text.push_str(indent);
+        }
         self.text.push_str(text);
+        self.row_is_empty = false;
         self.column = match text.rsplit_once('\n') {
             Some((_, last_row)) => last_row.chars().count(),
-            None => self.column + text.chars().count(),
+            None => column + text.chars().count(),
         };
     }
 
-    fn push_line(&mut self, indent: String) {
+    fn push_line(&mut self) {
         self.text.push('\n');
-        self.column = indent.chars().count();
-        self.pending_indent = indent;
+        self.row_is_empty = true;
+    }
+
+    /// The column where text indented by `indent` would start.
+    fn column(&self, indent: &str) -> usize {
+        if self.row_is_empty {
+            indent.chars().count()
+        } else {
+            self.column
+        }
     }
 
     fn row_starts_with_closing_paren(&self) -> bool {
@@ -184,6 +202,16 @@ mod tests {
             ),
         ]);
         assert_eq!(render(&doc, 100), "header\n\tbody\n\n\ttail");
+    }
+
+    #[test]
+    fn a_row_takes_its_indentation_from_its_first_text() {
+        let doc = concat([
+            text("header"),
+            indent(Indent::Tabs, concat([hard_line(), text("body"), hard_line()])),
+            text("footer"),
+        ]);
+        assert_eq!(render(&doc, 100), "header\n\tbody\nfooter");
     }
 
     #[test]

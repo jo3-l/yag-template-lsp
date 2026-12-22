@@ -4,6 +4,7 @@ version = "0.1.0"
 edition = "2024"
 
 [dependencies]
+rowan = "0.15.15"
 serde = { version = "1.0", features = ["derive"] }
 toml = "0.8"
 yag-template-envdefs = { path = "../yag-template-envdefs" }

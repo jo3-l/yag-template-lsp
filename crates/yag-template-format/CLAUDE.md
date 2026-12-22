@@ -32,19 +32,19 @@ actions. Keep formatting deterministic and idempotent.
   the final line breaks.
 - Rules do not track whether an action's content ends in a closing row.
   `ClosingLine` decides that while rendering, from the row it lands on.
-- Classify logical lines as flexible, protected-textual, or literal.
-  Protected-textual lines preserve same-line text/action adjacency and force
-  their actions flat. Only simple display expressions (variable/context access,
-  field chains, or parentheses around them) qualify as protected-textual.
+- A source line is protected when it contains literal text or a simple display
+  expression (variable/context access, field chains, or parentheses around
+  them). Preserve the spacing between text and actions on protected lines; on
+  other lines, `block.rs` owns the spacing between neighboring actions.
 - Existing block-body newlines become structural `Line` nodes; block depth comes
-  from typed block structure, not keyword scanning. Root lowering owns exactly
-  one final `Line`; nested sequences return their trailing-line state to their
-  caller so boundaries are not duplicated.
+  from typed block structure, not keyword scanning. A row takes its indentation
+  from its first text, so a body's final newline needs no special handling.
+  `format` owns the terminal newline.
 - Sibling separation belongs to the block sequence, not individual actions.
   Do not invent a separator at a same-line text/action boundary, and do not
   trim or reinterpret literal text in action or expression rules.
 - Newlines inside an action are formatter-owned whitespace. Always lower the
-  action from its typed AST; protected-textual policy preserves only same-line
+  action from its typed AST; line protection preserves only same-line
   action/text adjacency, not the action's original internal layout.
 
 ## Delimiters and expressions

@@ -9,9 +9,6 @@ use yag_template_syntax::SyntaxNode;
 
 pub mod config;
 
-mod cursor;
-mod iterutil;
-mod line_index;
 mod line_protection;
 mod lower;
 mod pretty;
@@ -81,9 +78,11 @@ pub fn format(source: &str, envdefs: &EnvDefs, options: &FormatOptions) -> Forma
         .collect::<Vec<_>>();
     if parsed.errors.is_empty() {
         let root = SyntaxNode::new_root(parsed.root.clone());
-        let line_protection = line_protection::resolve(&root, source);
-        let doc = lower::lower(&root, source, envdefs, options, &line_protection);
-        let text = pretty::render(&doc, options.max_width);
+        let doc = lower::lower(&root, source, envdefs, options);
+        let mut text = pretty::render(&doc, options.max_width);
+        if !text.ends_with('\n') {
+            text.push('\n');
+        }
         FormatResult { text, diagnostics }
     } else {
         FormatResult {

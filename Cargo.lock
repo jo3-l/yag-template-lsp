@@ -1303,6 +1303,7 @@ dependencies = [
 name = "yag-template-format"
 version = "0.1.0"
 dependencies = [
+ "rowan",
  "serde",
  "serde_yaml",
  "toml",
