@@ -113,7 +113,7 @@ The resulting logs will then be visible in the VSCode output window under the `Y
 ## LLM usage statement
 
 Most of this codebase predates LLM-assisted development, with the notable exception of the formatter (`crates/yag-template-format` and
-`cmd/yagfmt`), which were written with extensive help from GPT 5.6.
+`cmd/yagfmt`), which were written with GPT-5.6 Luna and later Opus 5.5.
 
 ## License
 
