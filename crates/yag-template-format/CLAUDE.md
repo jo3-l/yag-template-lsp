@@ -36,6 +36,8 @@ actions. Keep formatting deterministic and idempotent.
   expression (variable/context access, field chains, or parentheses around
   them). Preserve the spacing between text and actions on protected lines; on
   other lines, `block.rs` owns the spacing between neighboring actions.
+  Only newlines in literal text end a line; counting newlines inside actions
+  would make protection depend on earlier wrapping and break idempotence.
 - Existing block-body newlines become structural `Line` nodes; block depth comes
   from typed block structure, not keyword scanning. A row takes its indentation
   from its first text, so a body's final newline needs no special handling.

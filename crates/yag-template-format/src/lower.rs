@@ -15,7 +15,7 @@ pub(super) fn lower(root: &SyntaxNode, source: &str, envdefs: &EnvDefs, options:
         source,
         envdefs,
         options,
-        protected_lines: ProtectedLines::find(root, source),
+        protected_lines: ProtectedLines::find(root),
     };
     formatter.root(&typed_root)
 }

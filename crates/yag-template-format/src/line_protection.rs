@@ -1,6 +1,6 @@
 //! Find the source lines whose spacing the formatter must preserve.
 
-use rowan::{TextRange, TextSize};
+use rowan::TextSize;
 use yag_template_syntax::ast::{AstNode, AstToken, Expr, ExprAction, Text};
 use yag_template_syntax::{SyntaxElement, SyntaxNode};
 
@@ -8,34 +8,32 @@ use yag_template_syntax::{SyntaxElement, SyntaxNode};
 ///
 /// The formatter must not change the whitespace between actions and text on a
 /// protected line. It may still reformat the inside of actions.
+///
+/// Only newlines in literal text end a line. If newlines inside an action did
+/// too, wrapping an action would split its line, and part of that line could lose
+/// its protection the next time the output is formatted.
 #[derive(Debug)]
 pub(super) struct ProtectedLines {
-    line_starts: Vec<usize>,
+    line_starts: Vec<TextSize>,
     is_protected: Vec<bool>,
 }
 
 impl ProtectedLines {
-    pub(super) fn find(root: &SyntaxNode, source: &str) -> Self {
-        let newlines = source.match_indices('\n').map(|(offset, _)| offset);
-        let line_starts = std::iter::once(0)
-            .chain(newlines.map(|offset| offset + 1))
-            .collect::<Vec<_>>();
+    pub(super) fn find(root: &SyntaxNode) -> Self {
         let mut lines = Self {
-            is_protected: vec![false; line_starts.len()],
-            line_starts,
+            line_starts: vec![TextSize::new(0)],
+            is_protected: vec![false],
         };
         for element in root.descendants_with_tokens() {
             match element {
                 SyntaxElement::Token(token) => {
                     if let Some(text) = Text::cast(token) {
-                        lines.protect_literal_text(&text);
+                        lines.add_literal_text(&text);
                     }
                 }
                 SyntaxElement::Node(node) => {
-                    if let Some(action) = ExprAction::cast(node)
-                        && action.expr().is_some_and(is_output_expression)
-                    {
-                        lines.protect_range(action.text_range());
+                    if ExprAction::cast(node).is_some_and(|action| action.expr().is_some_and(is_output_expression)) {
+                        lines.protect_last_line();
                     }
                 }
             }
@@ -45,29 +43,30 @@ impl ProtectedLines {
 
     /// Whether the line containing `position` is protected.
     pub(super) fn contains(&self, position: TextSize) -> bool {
-        self.is_protected[self.line_at(position.into())]
+        let line = self.line_starts.partition_point(|start| *start <= position) - 1;
+        self.is_protected[line]
     }
 
-    fn protect_literal_text(&mut self, text: &Text) {
-        let start = usize::from(text.text_range().start());
-        for (offset, _) in text.get().match_indices(|c: char| !c.is_whitespace()) {
-            let line = self.line_at(start + offset);
-            self.is_protected[line] = true;
+    fn add_literal_text(&mut self, text: &Text) {
+        let mut position = text.text_range().start();
+        for line in text.get().split_inclusive('\n') {
+            position += TextSize::of(line);
+            if !line.trim().is_empty() {
+                self.protect_last_line();
+            }
+            if line.ends_with('\n') {
+                self.line_starts.push(position);
+                self.is_protected.push(false);
+            }
         }
     }
 
-    fn protect_range(&mut self, range: TextRange) {
-        let first_line = self.line_at(range.start().into());
-        let last_line = self.line_at(range.end().into());
-        self.is_protected[first_line..=last_line].fill(true);
-    }
-
-    fn line_at(&self, offset: usize) -> usize {
-        self.line_starts.partition_point(|start| *start <= offset) - 1
+    fn protect_last_line(&mut self) {
+        *self.is_protected.last_mut().expect("there is always a first line") = true;
     }
 }
 
-/// Whether `expr` has a display-like shape that protects its physical line.
+/// Whether `expr` has a display-like shape that protects its line.
 /// Calls, pipelines, and assignments deliberately do not qualify.
 fn is_output_expression(expr: Expr) -> bool {
     match expr {
@@ -87,7 +86,7 @@ mod tests {
     fn protected(source: &str) -> Vec<usize> {
         let parsed = yag_template_syntax::parser::parse(source);
         assert!(parsed.errors.is_empty(), "source did not parse: {:?}", parsed.errors);
-        let lines = ProtectedLines::find(&SyntaxNode::new_root(parsed.root), source);
+        let lines = ProtectedLines::find(&SyntaxNode::new_root(parsed.root));
         (0..lines.is_protected.len())
             .filter(|line| lines.is_protected[*line])
             .collect()
@@ -124,8 +123,9 @@ mod tests {
     }
 
     #[test]
-    fn display_actions_protect_every_line_they_cross() {
-        assert_eq!(protected("{{\n  .Value\n}}\n"), [0, 1, 2]);
+    fn newlines_inside_actions_do_not_end_a_line() {
+        assert_eq!(protected("{{\n  .Value\n}}\n"), [0]);
+        assert_eq!(protected("prose {{print\n1\n}}{{$x := 1}}\n{{$y := 2}}"), [0]);
     }
 
     #[test]
