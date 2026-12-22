@@ -1,12 +1,3 @@
-//! A formatter for YAG templates.
-//!
-//! Invalid input is always returned unchanged. The current lowering stages
-//! format delimiter padding, parsed block indentation, and ordinary expression
-//! layout. Function-specific layouts are derived from the supplied EnvDefs.
-//!
-//! `{{/* fmt: skip */}}` keeps the next action as written, and
-//! `{{/* fmt: off */}}` keeps everything up to `{{/* fmt: on */}}`.
-
 use yag_template_envdefs::EnvDefs;
 use yag_template_syntax::SyntaxNode;
 
@@ -17,21 +8,6 @@ mod lower;
 mod pretty;
 mod rules;
 
-/// Indentation used for template blocks or expression continuations.
-#[derive(Debug, Clone, Copy, Eq, PartialEq)]
-pub enum Indent {
-    Tabs,
-    Spaces(u8),
-}
-
-/// Padding between ordinary action delimiters and their body.
-#[derive(Debug, Clone, Copy, Eq, PartialEq)]
-pub enum DelimiterPadding {
-    None,
-    Spaces,
-}
-
-/// Formatter configuration.
 #[derive(Debug, Clone, Eq, PartialEq)]
 pub struct FormatOptions {
     pub indent: Indent,
@@ -51,15 +27,16 @@ impl Default for FormatOptions {
     }
 }
 
-#[derive(Debug, Clone, Eq, PartialEq)]
-pub enum FormatDiagnosticKind {
-    ParseError,
+#[derive(Debug, Clone, Copy, Eq, PartialEq)]
+pub enum Indent {
+    Tabs,
+    Spaces(u8),
 }
 
-#[derive(Debug, Clone, Eq, PartialEq)]
-pub struct FormatDiagnostic {
-    pub kind: FormatDiagnosticKind,
-    pub message: String,
+#[derive(Debug, Clone, Copy, Eq, PartialEq)]
+pub enum DelimiterPadding {
+    None,
+    Spaces,
 }
 
 #[derive(Debug, Clone, Eq, PartialEq)]
@@ -68,30 +45,43 @@ pub struct FormatResult {
     pub diagnostics: Vec<FormatDiagnostic>,
 }
 
-/// Format `source` according to `envdefs` and `options`.
+#[derive(Debug, Clone, Eq, PartialEq)]
+pub enum FormatDiagnosticKind {
+    ParseError,
+}
+#[derive(Debug, Clone, Eq, PartialEq)]
+pub struct FormatDiagnostic {
+    pub kind: FormatDiagnosticKind,
+    pub message: String,
+}
+
 pub fn format(source: &str, envdefs: &EnvDefs, options: &FormatOptions) -> FormatResult {
     let parsed = yag_template_syntax::parser::parse(source);
-    let diagnostics = parsed
-        .errors
-        .iter()
-        .map(|error| FormatDiagnostic {
-            kind: FormatDiagnosticKind::ParseError,
-            message: error.to_string(),
-        })
-        .collect::<Vec<_>>();
-    if parsed.errors.is_empty() {
-        let root = SyntaxNode::new_root(parsed.root.clone());
-        let doc = lower::lower(&root, source, envdefs, options);
-        let mut text = pretty::render(&doc, options.max_width);
-        if !text.ends_with('\n') {
-            text.push('\n');
-        }
-        FormatResult { text, diagnostics }
-    } else {
-        FormatResult {
+    // Invalid content is returned unformatted.
+    if !parsed.errors.is_empty() {
+        let diagnostics = parsed
+            .errors
+            .into_iter()
+            .map(|error| FormatDiagnostic {
+                kind: FormatDiagnosticKind::ParseError,
+                message: error.message,
+            })
+            .collect::<Vec<_>>();
+        return FormatResult {
             text: source.to_owned(),
             diagnostics,
-        }
+        };
+    }
+
+    let root = SyntaxNode::new_root(parsed.root);
+    let doc = lower::lower(&root, source, envdefs, options);
+    let mut text = pretty::render(&doc, options.max_width);
+    if !text.ends_with('\n') {
+        text.push('\n');
+    }
+    FormatResult {
+        text,
+        diagnostics: Vec::new(),
     }
 }
 
