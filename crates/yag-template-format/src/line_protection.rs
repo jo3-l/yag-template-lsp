@@ -1,73 +1,100 @@
 //! Find the source lines whose spacing the formatter must preserve.
 
-use rowan::TextSize;
+use rowan::{TextRange, TextSize};
 use yag_template_syntax::ast::{AstNode, AstToken, Expr, ExprAction, Text};
 use yag_template_syntax::{SyntaxElement, SyntaxNode};
 
-/// Source lines containing literal text or a display action.
+/// Protected lines are source lines that contain either literal, non-whitespace
+/// text or a display action. The formatter is not permitted to change the spacing
+/// between text and actions on protected lines, since such a change would generally
+/// change the output of the program (which should not happen).
 ///
-/// The formatter must not change the whitespace between actions and text on a
-/// protected line. It may still reformat the inside of actions.
+/// For instance, in the program
+/// ```text
+/// Hello {{ .User.Username }}!
+/// {{ if $cond }} {{ dbSet 0 "..." true }} {{ end }}
+/// ```
+/// the first line is protected; thus the formatter never inserts a linebreak between "Hello "
+/// and {{ .User.Username }}, which would change the output. The second line is not protected
+/// and so the formatter can freely reflow the actions.
 ///
-/// Only newlines in literal text end a line. If newlines inside an action did
-/// too, wrapping an action would split its line, and part of that line could lose
-/// its protection the next time the output is formatted.
+/// This heuristic is imperfect in both directions, but is usually good enough.
 #[derive(Debug)]
 pub(super) struct ProtectedLines {
-    line_starts: Vec<TextSize>,
-    is_protected: Vec<bool>,
+    protected_ranges: Vec<TextRange>, // disjoint, sorted by start
 }
 
 impl ProtectedLines {
     pub(super) fn find(root: &SyntaxNode) -> Self {
-        let mut lines = Self {
-            line_starts: vec![TextSize::new(0)],
-            is_protected: vec![false],
-        };
+        struct Line {
+            start: TextSize,
+            protected: bool,
+        }
+        let mut lines = vec![Line {
+            start: root.text_range().start(),
+            protected: false,
+        }];
         for element in root.descendants_with_tokens() {
             match element {
                 SyntaxElement::Token(token) => {
-                    if let Some(text) = Text::cast(token) {
-                        lines.add_literal_text(&text);
+                    let Some(text) = Text::cast(token) else { continue };
+
+                    let mut pos = text.text_range().start();
+                    for line in text.get().split_inclusive('\n') {
+                        pos += TextSize::of(line);
+                        // Nonempty literal text protects its line.
+                        if !line.trim().is_empty() {
+                            lines.last_mut().unwrap().protected = true;
+                        }
+                        if line.ends_with('\n') {
+                            lines.push(Line {
+                                start: pos,
+                                protected: false,
+                            });
+                        }
                     }
                 }
                 SyntaxElement::Node(node) => {
-                    if ExprAction::cast(node).is_some_and(|action| action.expr().is_some_and(is_output_expression)) {
-                        lines.protect_last_line();
+                    if let Some(action) = ExprAction::cast(node)
+                        && action.expr().is_some_and(is_output_expression)
+                    {
+                        // Note: a multiline action with internal whitespace
+                        // might span multiple physical lines, but since we only
+                        // add to `lines` whe we encounter a new line *in
+                        // literal text*, we don't need any special handling here.
+                        lines.last_mut().unwrap().protected = true;
                     }
                 }
             }
         }
-        lines
+
+        lines.push(Line {
+            start: root.text_range().end(),
+            protected: false,
+        });
+        let protected_ranges = lines
+            .iter()
+            .zip(&lines[1..])
+            .filter(|(cur, _)| cur.protected)
+            .map(|(cur, next)| TextRange::new(cur.start, next.start))
+            .collect();
+        Self { protected_ranges }
     }
 
     /// Whether the line containing `position` is protected.
     pub(super) fn contains(&self, position: TextSize) -> bool {
-        let line = self.line_starts.partition_point(|start| *start <= position) - 1;
-        self.is_protected[line]
-    }
-
-    fn add_literal_text(&mut self, text: &Text) {
-        let mut position = text.text_range().start();
-        for line in text.get().split_inclusive('\n') {
-            position += TextSize::of(line);
-            if !line.trim().is_empty() {
-                self.protect_last_line();
-            }
-            if line.ends_with('\n') {
-                self.line_starts.push(position);
-                self.is_protected.push(false);
-            }
-        }
-    }
-
-    fn protect_last_line(&mut self) {
-        *self.is_protected.last_mut().expect("there is always a first line") = true;
+        self.protected_ranges
+            .partition_point(|r| r.start() <= position)
+            .checked_sub(1)
+            .is_some_and(|idx| self.protected_ranges[idx].contains(position))
     }
 }
 
-/// Whether `expr` has a display-like shape that protects its line.
-/// Calls, pipelines, and assignments deliberately do not qualify.
+/// Whether `expr` has a display-like shape (i.e., generates output text).
+///
+/// Note that the result is a very rough heuristic; for instance `{{ print "foo" }}`
+/// should in theory be considered an output expression but isn't.
+/// Nonetheless it seems good enough for our purposes.
 fn is_output_expression(expr: Expr) -> bool {
     match expr {
         Expr::VarAccess(_) | Expr::ContextAccess(_) | Expr::ContextFieldChain(_) | Expr::ExprFieldChain(_) => true,
@@ -78,76 +105,52 @@ fn is_output_expression(expr: Expr) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use std::fs;
+
     use yag_template_syntax::SyntaxNode;
 
     use super::ProtectedLines;
 
-    /// The zero-based numbers of the protected lines in `source`.
-    fn protected(source: &str) -> Vec<usize> {
-        let parsed = yag_template_syntax::parser::parse(source);
-        assert!(parsed.errors.is_empty(), "source did not parse: {:?}", parsed.errors);
+    const FIXTURE_PATH: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/src/line_protection.in");
+    const SNAPSHOT_PATH: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/src/line_protection.out");
+    const UPDATE_ENV: &str = "YAG_UPDATE_SNAPSHOTS";
+
+    /// Wraps each protected line of `input` in `<protected>` tags, leaving its
+    /// trailing newline outside.
+    fn highlight_protected(input: &str) -> String {
+        let parsed = yag_template_syntax::parser::parse(input);
+        assert!(parsed.errors.is_empty(), "input did not parse: {:?}", parsed.errors);
         let lines = ProtectedLines::find(&SyntaxNode::new_root(parsed.root));
-        (0..lines.is_protected.len())
-            .filter(|line| lines.is_protected[*line])
-            .collect()
+
+        let mut highlighted = input.to_owned();
+        // Go backwards so that insertions do not shift the remaining ranges.
+        for range in lines.protected_ranges.iter().rev() {
+            let line = input[*range].trim_end_matches('\n');
+            let start = usize::from(range.start());
+            highlighted.insert_str(start + line.len(), "</protected>");
+            highlighted.insert_str(start, "<protected>");
+        }
+        highlighted
     }
 
     #[test]
-    fn literal_text_protects_its_line() {
-        for source in ["ordinary prose", "A {{$b}} C", "A {{add 1 1}} C"] {
-            assert_eq!(protected(source), [0], "{source}");
-        }
-    }
+    fn protected_lines_match_snapshot() {
+        let input = fs::read_to_string(FIXTURE_PATH).unwrap();
+        let actual = highlight_protected(&input);
 
-    #[test]
-    fn display_actions_protect_their_line_but_calls_pipelines_and_assignments_do_not() {
-        for source in [
-            "{{$value}}",
-            "{{.}}",
-            "{{.User.Name}}",
-            "{{$value.Name}}",
-            "{{(.User.Name)}}",
-            "{{$value}} {{$other := 1}}",
-            "{{if .Show}}{{.User}}{{end}}",
-        ] {
-            assert_eq!(protected(source), [0], "{source}");
+        if std::env::var_os(UPDATE_ENV).is_some_and(|value| value == "1") {
+            fs::write(SNAPSHOT_PATH, actual).unwrap();
+            return;
         }
-        for source in [
-            "{{$value := 1}}",
-            "{{add 1 1}}",
-            "{{$value | printf \"%v\"}}",
-            "{{$x := 1}} {{$y := 2}}",
-        ] {
-            assert!(protected(source).is_empty(), "{source}");
-        }
-    }
-
-    #[test]
-    fn newlines_inside_actions_do_not_end_a_line() {
-        assert_eq!(protected("{{\n  .Value\n}}\n"), [0]);
-        assert_eq!(protected("prose {{print\n1\n}}{{$x := 1}}\n{{$y := 2}}"), [0]);
-    }
-
-    #[test]
-    fn block_bodies_do_not_protect_the_lines_of_their_clauses() {
-        for source in [
-            "{{define \"name\"}}\nbody\n{{end}}",
-            "{{block \"name\" .}}\nbody\n{{end}}",
-        ] {
-            assert_eq!(protected(source), [1], "{source}");
-        }
-        for source in [
-            "{{if .Foo}}\nbody\n{{else}}\nother\n{{end}}",
-            "{{with .Foo}}\nbody\n{{else}}\nother\n{{end}}",
-            "{{range .Foo}}\nbody\n{{else}}\nother\n{{end}}",
-            "{{while .Foo}}\nbody\n{{else}}\nother\n{{end}}",
-            "{{try}}\nbody\n{{catch}}\nother\n{{end}}",
-        ] {
-            assert_eq!(protected(source), [1, 3], "{source}");
-        }
-        assert_eq!(
-            protected("{{if .Show}}\nprose\nA {{.User.Name}} C\n{{else}}\n{{$x := 1}} {{$y := 2}}\n{{end}}"),
-            [1, 2]
+        let expected = fs::read_to_string(SNAPSHOT_PATH).unwrap();
+        assert!(
+            actual == expected,
+            "protected lines differ from {SNAPSHOT_PATH}\nactual:\n{actual}\nset {UPDATE_ENV}=1 to accept it"
         );
+    }
+
+    #[test]
+    fn last_line_without_newline_can_be_protected() {
+        assert_eq!(highlight_protected("prose"), "<protected>prose</protected>");
     }
 }

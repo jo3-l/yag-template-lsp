@@ -1,0 +1,74 @@
+{{/* Literal text protects its line. */}}
+<protected>ordinary prose</protected>
+<protected>A {{$b}} C</protected>
+<protected>A {{add 1 1}} C</protected>
+
+{{/* Display actions protect their line. */}}
+<protected>{{$value}}</protected>
+<protected>{{.}}</protected>
+<protected>{{.User.Name}}</protected>
+<protected>{{$value.Name}}</protected>
+<protected>{{(.User.Name)}}</protected>
+<protected>{{$value}} {{$other := 1}}</protected>
+<protected>{{if .Show}}{{.User}}{{end}}</protected>
+
+{{/* Calls, pipelines and assignments do not. */}}
+{{$value := 1}}
+{{add 1 1}}
+{{$value | printf "%v"}}
+{{$x := 1}} {{$y := 2}}
+
+{{/* Newlines inside actions do not end a line. */}}
+<protected>{{
+  .Value
+}}</protected>
+<protected>prose {{print
+1
+}}{{$x := 1}}</protected>
+{{$y := 2}}
+
+{{/* Block bodies do not protect the lines of their clauses. */}}
+{{define "name"}}
+<protected>body</protected>
+{{end}}
+
+{{block "name" .}}
+<protected>body</protected>
+{{end}}
+
+{{if .Foo}}
+<protected>body</protected>
+{{else}}
+<protected>other</protected>
+{{end}}
+
+{{with .Foo}}
+<protected>body</protected>
+{{else}}
+<protected>other</protected>
+{{end}}
+
+{{range .Foo}}
+<protected>body</protected>
+{{else}}
+<protected>other</protected>
+{{end}}
+
+{{while .Foo}}
+<protected>body</protected>
+{{else}}
+<protected>other</protected>
+{{end}}
+
+{{try}}
+<protected>body</protected>
+{{catch}}
+<protected>other</protected>
+{{end}}
+
+{{if .Show}}
+<protected>prose</protected>
+<protected>A {{.User.Name}} C</protected>
+{{else}}
+{{$x := 1}} {{$y := 2}}
+{{end}}
