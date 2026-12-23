@@ -1,1 +1,2 @@
 crates/yag-template-format/tests/snapshots/** text eol=lf
+crates/yag-template-format/src/line_protection.test.* text eol=lf
