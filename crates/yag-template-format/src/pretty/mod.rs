@@ -8,44 +8,55 @@ pub(super) use render::render;
 
 #[derive(Debug, Clone, Eq, PartialEq)]
 pub(super) enum Doc {
-    /// A run of output whose surrounding whitespace and line breaks belong to
-    /// the enclosing document.
+    /// Text that is output verbatim.
     Text(String),
     /// Render each child in order.
     Concat(Vec<Doc>),
-    /// An unconditional newline. Unlike `SoftLine`, it never flattens to a
-    /// space when enclosed by a `Group`.
+    /// An unconditional newline.
     Line,
-    /// A conditional line break: `flat` in a flat `Group`, or a newline in a
-    /// broken group.
+    /// A conditional line break: either `flat` in a flat `Group`, or a newline
+    /// in a broken group.
     SoftLine { flat: &'static str },
-    /// The space before an action's `}}`, left out where `}}` starts a row.
+    /// Padding before a closing delimiter, written only if the current row
+    /// already contains some text.
+    ///
+    /// For example, a `ClosingPadding` fragment is used to conditionally add
+    /// the space before `}}` in the following cases. (The first gets a space,
+    /// and the second doesn't.)
+    ///
+    /// ```text
+    /// {{ $a := (sdict
+    ///     "name" "Ada"
+    /// ) }}
+    ///
+    /// {{ $a := sdict
+    ///     "name" "Ada"
+    /// }}
+    /// ```
     ClosingPadding(&'static str),
-    /// Keep every group around this document from rendering flat.
+    /// A marker that forces every enclosing group to break (not just the innermost one).
+    /// Outputs nothing on its own.
     ForceBreak,
-    /// Attempt to render the enclosed document on the current line. The
-    /// renderer selects flat or broken mode using its bounded `fits` probe.
+    /// Attempt to render the enclosed document on the current line. The renderer chooses
+    /// either a flat or broken layout for the group depending on the space available.
     ///
     /// For example, `Group(Text("hello") + SoftLine + Text("world"))`
-    /// becomes:
+    /// becomes (in flat layout):
     ///
     /// ```text
     /// hello world
     /// ```
     ///
-    /// when it fits, or two lines:
+    /// or two lines (in broken layout):
     ///
     /// ```text
     /// hello
     /// world
     /// ```
-    ///
-    /// when it does not.
     Group(Box<Doc>),
-    /// Call arguments that wrap like words in a paragraph when the group
-    /// around them breaks.
+    /// Call arguments, rendered in one of three possible styles. See [`Fill`].
     Fill(Fill),
-    /// Add configured indentation to the rows that start with text from the enclosed
+    /// Add specified indentation to the rows that start with text from the enclosed
     /// document. It has no effect while the document remains flat. For
     /// example, indenting `SoftLine + Text("world")` by two under `hello`
     /// produces:
@@ -65,27 +76,37 @@ pub(super) enum Doc {
     Indent(Indent, Box<Doc>),
 }
 
-/// See [`Doc::Fill`]. Each item is an argument, preceded by a space or a line
-/// break:
+/// The arguments of a call, without the callee. There are three possible layouts:
 ///
-/// ```text
-/// print "first" "second" "third"
-///     "fourth" "fifth"
-/// ```
+/// - **Flat**, if the enclosing group is flat: all items on one row.
 ///
-/// If an item is too long for a row of its own, the items after the prefix each
-/// get a row instead:
+/// - **Wrapped**, by default in a broken group: like words in a paragraph, each
+///   item goes on the current row if it fits, or else starts a new one.
 ///
-/// ```text
-/// joinStr ", "
-///     "first"
-///     (print "a long argument"
-///         "that needs two rows")
-/// ```
+///   ```text
+///   print "first" "second" "third"
+///       "fourth" "fifth"
+///   ```
+///
+/// - **One item per row**, if wrapping would leave a nested call split over
+///   several rows among the other items. The first `prefix_len` items stay
+///   beside the callee. Here, `prefix_len` is 1:
+///
+///   ```text
+///   joinStr ", "
+///       "first"
+///       (print "a long argument"
+///           "that needs two rows")
+///   ```
+///
+/// A hugged last item may break without causing the third layout. See
+/// [`LastItem`].
 #[derive(Debug, Clone, Eq, PartialEq)]
 pub(super) struct Fill {
     pub(super) items: Vec<Doc>,
-    /// How many items stay beside the callee when the others get a row each.
+    /// How many leading items belong beside the callee. They always stay there
+    /// when each other item gets its own row, and are kept there if possible
+    /// when wrapping.
     pub(super) prefix_len: usize,
     pub(super) indent: Indent,
     pub(super) last_item: LastItem,
@@ -96,21 +117,29 @@ pub(super) struct Fill {
 pub(super) enum LastItem {
     /// Like any other item.
     Ordinary,
-    /// Open on the current row, even if the item must then break.
+    /// Start on the current row, even if the item must then break:
+    ///
+    /// ```text
+    /// sendMessage nil (cembed
+    ///     "title" "Hello"
+    /// )
+    /// ```
     Hugged,
-    /// Like `Hugged`, unless the item fits on a row of its own.
+    /// If the item does not fit on the current row, move it to a new row if it
+    /// fits there unbroken. Otherwise, like `Hugged`. An only item is always
+    /// hugged.
     HuggedIfTooLong,
 }
 
 impl Doc {
     /// Wrap the document in a group (allowing it to render on a single line, if it fits)
-    /// when `allow_compact` is true.
+    /// if `yes` is true, otherwise return the document unchanged.
     pub(super) fn group_if(self, yes: bool) -> Self {
         if yes { Self::Group(Box::new(self)) } else { self }
     }
 }
 
-/// A normal layout-owned atom.
+/// Output text verbatim.
 pub(super) fn text(text: impl Into<String>) -> Doc {
     Doc::Text(text.into())
 }
@@ -120,8 +149,8 @@ pub(super) fn concat(parts: impl IntoIterator<Item = Doc>) -> Doc {
     Doc::Concat(parts.into_iter().collect())
 }
 
-/// Concatenate only successful document fragments, propagating failure to the
-/// enclosing typed rule when any fragment cannot be constructed.
+/// Concatenate document fragments in order, returning None when any fragment
+/// cannot be constructed.
 pub(super) fn try_concat(parts: impl IntoIterator<Item = Option<Doc>>) -> Option<Doc> {
     parts.into_iter().collect::<Option<Vec<_>>>().map(concat)
 }
@@ -151,8 +180,7 @@ pub(super) fn soft_break() -> Doc {
     Doc::SoftLine { flat: "" }
 }
 
-/// The space before a closing delimiter, left out where the delimiter starts a
-/// row.
+/// Padding before a closing delimiter. See [`Doc::ClosingPadding`].
 pub(super) fn closing_padding(padding: &'static str) -> Doc {
     Doc::ClosingPadding(padding)
 }
