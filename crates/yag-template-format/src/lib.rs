@@ -1,3 +1,4 @@
+use serde::Deserialize;
 use yag_template_envdefs::EnvDefs;
 use yag_template_syntax::SyntaxNode;
 
@@ -33,7 +34,8 @@ pub enum Indent {
     Spaces(u8),
 }
 
-#[derive(Debug, Clone, Copy, Eq, PartialEq)]
+#[derive(Debug, Clone, Copy, Eq, PartialEq, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum DelimiterPadding {
     None,
     Spaces,
