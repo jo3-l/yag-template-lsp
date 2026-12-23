@@ -11,13 +11,13 @@ pub(super) fn lower(root: &SyntaxNode, source: &str, envdefs: &EnvDefs, options:
     let Some(typed_root) = Root::cast(root.clone()) else {
         return text(source);
     };
-    let formatter = Formatter {
+    let f = Formatter {
         source,
         envdefs,
         options,
         protected_lines: ProtectedLines::find(root),
     };
-    formatter.root(&typed_root)
+    f.root(&typed_root)
 }
 
 /// Formatting context shared by the typed AST rules.
