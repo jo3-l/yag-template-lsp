@@ -6,6 +6,12 @@ func pastNicknames(userID, offset)
 	Deprecated: This function no longer works and will always return an error.
 
 
+== Moderation plugin
+func getWarnings(user)
+	Returns a slice of warnings imposed on the specified user.
+
+	- `user`: the user to get the warnings for. May be a user ID or a user object.
+
 == Tickets plugin
 func createTicket(author, topic)
 	Creates a new ticket with the topic given and associated with the specified user.
